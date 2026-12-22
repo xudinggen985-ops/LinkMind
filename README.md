@@ -80,3 +80,7 @@ LinkMind 不依赖某个浏览器品牌的专用接口，而是读取用户主�
 - Non-destructive wallpaper framing with drag, pinch, zoom, rotation, reset and simplified UI preview. Current cropped image and retained source are included in backup.
 - Pin/unpin bookmarks from long-press or More menu; pins sort first in filtered results and are persisted in backup. Older backups default to unpinned.
 - Full bilingual user guide and development history.
+
+## V1.7.2 · Word Moments
+- Offline word card in Settings with expandable usage and a refresh button. Original sample set: 30 words, approximate exam-group selections, not a comprehensive or official list.
+- Bilingual version easter egg and commemorative card.

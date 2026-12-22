@@ -237,6 +237,10 @@ fun LinkMindApp() {
     var categoryColor by remember { mutableStateOf("") }
     var showAddDialog by remember { mutableStateOf(false) }
     var showHistory by remember { mutableStateOf(false) }
+    var showAnniversary by remember { mutableStateOf(false) }
+    var versionMessage by remember { mutableStateOf(false) }
+    val easterPrefs = remember { context.getSharedPreferences("linkmind_easter", 0) }
+    var versionTaps by remember { mutableIntStateOf(easterPrefs.getInt("version_taps", 0)) }
     var showGuide by remember { mutableStateOf(false) }
     var menuLink by remember { mutableStateOf<SavedLink?>(null) }
     val snackbar = remember { SnackbarHostState() }
@@ -699,6 +703,8 @@ fun LinkMindApp() {
             })
         }) { padding ->
             Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                WordMoments(en)
+                HorizontalDivider()
                 Text(t("界面布局", "Home layout"), style = MaterialTheme.typography.titleMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(layout == "A", { feedback(); layout = "A" }, { Text(t("A · 极简", "A · Minimal")) })
@@ -733,7 +739,19 @@ fun LinkMindApp() {
                 Text(t("开发者", "Developers"), style = MaterialTheme.typography.labelLarge)
                 Text("LoneRanger_X & ChatGPT")
                 Text(t("版本号", "Version"), style = MaterialTheme.typography.labelLarge)
-                Text("V1.7.1 · Immersion — 沉浸")
+                TextButton(onClick = {
+                    versionTaps++
+                    easterPrefs.edit().putInt("version_taps", versionTaps).apply()
+                    versionMessage = true
+                    if (versionTaps >= 8) {
+                        versionTaps = 0
+                        easterPrefs.edit().putInt("version_taps", 0).apply()
+                        showAnniversary = true
+                    }
+                }) { Text("V1.7.2 · Word Moments") }
+                AnimatedVisibility(versionMessage) {
+                    Text(t("这里什么都没有", "There is nothing here."), style = MaterialTheme.typography.bodySmall)
+                }
                 OutlinedButton(onClick = { showHistory = true }, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Default.History, null); Spacer(Modifier.width(8.dp)); Text(t("开发历程", "Development history"))
                 }
@@ -901,6 +919,7 @@ fun LinkMindApp() {
                 }
             }
         }
+        if (showAnniversary) AnniversaryCard(en) { showAnniversary = false }
         if (showGuide) GuideDialog(en, dialogOpacity, { showGuide = false })
         cropSource?.let { source ->
             CropEditor(source, cropRatio, if (cropNew) CropSpec() else cropSpec, en, accent, opacity, dialogOpacity, layout, imageMode == "cover",
@@ -929,7 +948,8 @@ fun LinkMindApp() {
                     "V1.5" to t("个性化探索：星级权重与背景主题", "Weighted stars and appearance"),
                     "V1.6" to t("正式启程：首个正式版本，原创图标与设置", "First official version: icon and settings"),
                     "V1.7 · Refinement" to t("精雕细琢：双布局、流畅交互与使用细节", "Refined layouts, transitions and details"),
-                    "V1.7.1 · Immersion" to t("沉浸：全局透明度、导航栏融合、局部文字保护、背景构图、网址置顶与完整手册", "Immersive surfaces, adaptive text, wallpaper crop, pinned bookmarks and a full guide")
+                    "V1.7.1 · Immersion" to t("沉浸：全局透明度、导航栏融合、局部文字保护、背景构图、网址置顶与完整手册", "Immersive surfaces, adaptive text, wallpaper crop, pinned bookmarks and a full guide"),
+                    "V1.7.2 · Word Moments" to t("单词时光：设置页词卡与纪念彩蛋", "Word moments and a hidden commemorative card")
                 ).forEach { (v, description) ->
                     Text(v, color = readableAccent, style = MaterialTheme.typography.titleMedium)
                     Text(description, style = MaterialTheme.typography.bodyMedium)
