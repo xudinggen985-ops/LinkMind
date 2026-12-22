@@ -1,5 +1,7 @@
 name: Build Android APK
 on: [workflow_dispatch, push]
+permissions:
+  contents: read
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -14,8 +16,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
-      - run: gradle assembleDebug
+      - run: gradle :app:assembleDebug --stacktrace
+      - name: Verify APK signature
+        run: '"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose app/build/outputs/apk/debug/app-debug.apk'
       - uses: actions/upload-artifact@v4
         with:
           name: LinkMind-V1.5-debug
+          if-no-files-found: error
           path: app/build/outputs/apk/debug/*.apk
