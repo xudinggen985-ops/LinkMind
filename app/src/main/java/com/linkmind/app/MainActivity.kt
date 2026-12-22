@@ -1,6 +1,13 @@
 package com.linkmind.app
 
 import android.content.Context
+import android.graphics.Bitmap
+import androidx.core.view.WindowCompat
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.outlined.PushPin
 import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -88,12 +95,17 @@ import org.json.JSONObject
 data class Category(val name: String, val keywords: List<String>, val symbol: String = "", val color: String = "")
 data class SavedLink(
     val url: String, val title: String, val description: String,
-    val categories: List<String>, val addedAt: Long = System.currentTimeMillis()
+    val categories: List<String>, val addedAt: Long = System.currentTimeMillis(), val pinned: Boolean = false
 )
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        @Suppress("DEPRECATION")
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
+        @Suppress("DEPRECATION")
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
         setContent { LinkMindApp() }
     }
 }
@@ -109,14 +121,15 @@ private fun loadLinks(context: Context): MutableList<SavedLink> {
             if (o.optJSONArray("categories") != null) {
                 val a = o.getJSONArray("categories")
                 List(a.length()) { j -> a.optString(j) }.filter { it.isNotBlank() }
-            } else o.optString("category").split("|").filter { it.isNotBlank() }.ifEmpty { listOf("未分类") }
+            } else o.optString("category").split("|").filter { it.isNotBlank() }.ifEmpty { listOf("未分类") },
+            addedAt = o.optLong("addedAt", System.currentTimeMillis()), pinned = o.optBoolean("pinned", false)
         )
     }
 }
 private fun saveLinks(context: Context, links: List<SavedLink>) {
     val arr = JSONArray()
     links.forEach { arr.put(JSONObject().put("url", it.url).put("title", it.title)
-        .put("description", it.description).put("categories", JSONArray(it.categories))) }
+        .put("description", it.description).put("categories", JSONArray(it.categories)).put("addedAt", it.addedAt).put("pinned", it.pinned)) }
     context.getSharedPreferences("linkmind", Context.MODE_PRIVATE).edit().putString("links", arr.toString()).apply()
 }
 private fun loadCategories(context: Context): MutableList<Category> {
@@ -224,6 +237,7 @@ fun LinkMindApp() {
     var categoryColor by remember { mutableStateOf("") }
     var showAddDialog by remember { mutableStateOf(false) }
     var showHistory by remember { mutableStateOf(false) }
+    var showGuide by remember { mutableStateOf(false) }
     var menuLink by remember { mutableStateOf<SavedLink?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val haptic = LocalHapticFeedback.current
@@ -313,7 +327,19 @@ fun LinkMindApp() {
     var showSettings by remember { mutableStateOf(false) }
     var instructions by remember { mutableStateOf(false) }
     var autoContrast by remember { mutableStateOf(prefs.getBoolean("autoContrast", true)) }
-    var scrim by remember { mutableFloatStateOf(prefs.getFloat("scrim", 0.45f)) }
+    var scrim by remember { mutableFloatStateOf(prefs.getFloat("scrim", 0.15f)) }
+    var dialogOpacity by remember { mutableFloatStateOf(prefs.getFloat("dialogOpacity", 0.96f)) }
+    var protection by remember { mutableStateOf(prefs.getString("protection", "both") ?: "both") }
+    var outlineStrength by remember { mutableFloatStateOf(prefs.getFloat("outlineStrength", .75f)) }
+    var localShade by remember { mutableFloatStateOf(prefs.getFloat("localShade", .28f)) }
+    var rootSize by remember { mutableStateOf(IntSize.Zero) }
+    val config = LocalConfiguration.current
+    val fullRatio = if (rootSize.height > 0) rootSize.width.toFloat() / rootSize.height else config.screenWidthDp.toFloat() / config.screenHeightDp.coerceAtLeast(1)
+    val coverRatio = (config.screenWidthDp - 32).coerceAtLeast(80).toFloat() / 180f
+    val cropRatio = if (imageMode == "cover") coverRatio else fullRatio
+    var cropSource by remember { mutableStateOf<Bitmap?>(null) }
+    var cropNew by remember { mutableStateOf(false) }
+    var cropSpec by remember { mutableStateOf(CropSpec(prefs.getFloat("cropZoom", 1f), prefs.getFloat("cropX", .5f), prefs.getFloat("cropY", .5f), prefs.getInt("cropRotation", 0))) }
     var textMode by remember { mutableStateOf(prefs.getString("textMode", "auto") ?: "auto") }
     var layout by remember { mutableStateOf(prefs.getString("layout", "A") ?: "A") }
     var density by remember { mutableStateOf(prefs.getString("density", "standard") ?: "standard") }
@@ -336,19 +362,20 @@ fun LinkMindApp() {
         }
     }
     var showingScores by remember { mutableStateOf(setOf<String>()) }
-    BackHandler(showSettings) { if (showHistory) showHistory = false else if (appearance) appearance = false else showSettings = false }
+    BackHandler(showSettings) { if (showHistory) showHistory = false else if (showGuide) showGuide = false else if (appearance) appearance = false else showSettings = false }
     val imageFile = remember { File(context.filesDir, "background.jpg") }
+    val originalFile = remember { File(context.filesDir, "background-original.jpg") }
     var bitmap by remember { mutableStateOf(BitmapFactory.decodeFile(imageFile.path)?.asImageBitmap()) }
     fun appearanceJson(): JSONObject = JSONObject().put("mode", mode).put("imageMode", imageMode).put("hex", hex)
         .put("opacity", opacity).put("blur", blur).put("scrim", scrim).put("autoContrast", autoContrast)
         .put("textMode", textMode).put("layout", layout).put("density", density).put("haptics", haptics)
-        .put("favicons", favicons).put("presets", presets).put("language", language)
+        .put("favicons", favicons).put("presets", presets).put("language", language).put("dialogOpacity", dialogOpacity).put("protection", protection).put("outlineStrength", outlineStrength).put("localShade", localShade).put("cropZoom", cropSpec.zoom).put("cropX", cropSpec.centerX).put("cropY", cropSpec.centerY).put("cropRotation", cropSpec.rotation)
     val exportBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) scope.launch {
             try {
                 val data = JSONObject().put("format", "LinkMindBackup").put("version", 1)
                 data.put("links", JSONArray().apply { links.forEach { link ->
-                    put(JSONObject().put("url", link.url).put("title", link.title).put("description", link.description).put("categories", JSONArray(link.categories)))
+                    put(JSONObject().put("url", link.url).put("title", link.title).put("description", link.description).put("categories", JSONArray(link.categories)).put("addedAt", link.addedAt).put("pinned", link.pinned))
                 } })
                 data.put("categories", JSONArray().apply { categories.forEach { c ->
                     put(JSONObject().put("name", c.name).put("keywords", JSONArray(c.keywords)).put("symbol", c.symbol).put("color", c.color))
@@ -356,6 +383,7 @@ fun LinkMindApp() {
                 data.put("appearance", appearanceJson())
                 withContext(Dispatchers.IO) {
                     if (imageFile.exists()) data.put("background", android.util.Base64.encodeToString(imageFile.readBytes(), android.util.Base64.NO_WRAP))
+                    if (originalFile.exists()) data.put("backgroundOriginal", android.util.Base64.encodeToString(originalFile.readBytes(), android.util.Base64.NO_WRAP))
                     context.contentResolver.openOutputStream(uri)?.use { it.write(data.toString().toByteArray(Charsets.UTF_8)) } ?: error("Cannot write")
                 }
                 backupStatus = t("备份已保存，请妥善保管。", "Backup saved. Keep it private.")
@@ -393,7 +421,7 @@ fun LinkMindApp() {
                     val o = la.getJSONObject(i); val tags = o.getJSONArray("categories")
                     val url = o.getString("url")
                     require(url.startsWith("https://") || url.startsWith("http://"))
-                    SavedLink(url, o.getString("title"), o.optString("description"), List(tags.length()) { j -> tags.getString(j) }.ifEmpty { listOf("未分类") })
+                    SavedLink(url, o.getString("title"), o.optString("description"), List(tags.length()) { j -> tags.getString(j) }.ifEmpty { listOf("未分类") }, o.optLong("addedAt", System.currentTimeMillis()), o.optBoolean("pinned", false))
                 }
                 val decoded = withContext(Dispatchers.IO) {
                     if (data.has("background")) {
@@ -402,7 +430,14 @@ fun LinkMindApp() {
                         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
                         require(bounds.outWidth in 1..2048 && bounds.outHeight in 1..2048)
                         val decodedImage = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: error("Invalid image")
-                        imageFile.writeBytes(bytes); decodedImage.asImageBitmap()
+                        imageFile.writeBytes(bytes)
+                        if (data.has("backgroundOriginal")) {
+                            val orig = android.util.Base64.decode(data.getString("backgroundOriginal"), android.util.Base64.DEFAULT)
+                            val ob = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                            BitmapFactory.decodeByteArray(orig, 0, orig.size, ob)
+                            if (ob.outWidth in 1..4096 && ob.outHeight in 1..4096) originalFile.writeBytes(orig) else originalFile.delete()
+                        } else originalFile.delete()
+                        decodedImage.asImageBitmap()
                     } else null
                 }
                 if (decoded != null) bitmap = decoded
@@ -411,7 +446,7 @@ fun LinkMindApp() {
                     group.first().copy(keywords = group.flatMap { it.keywords }.distinct())
                 }
                 val mergedLinks = (links + restoredLinks).groupBy { it.url.lowercase() }.map { (_, group) ->
-                    group.first().copy(categories = group.flatMap { it.categories }.distinct())
+                    group.first().copy(categories = group.flatMap { it.categories }.distinct(), pinned = group.any { it.pinned })
                 }
                 updateCategories(mergedCategories); updateLinks(mergedLinks)
                 data.optJSONObject("appearance")?.let { a ->
@@ -423,6 +458,10 @@ fun LinkMindApp() {
                     layout = a.optString("layout", layout); density = a.optString("density", density)
                     haptics = a.optBoolean("haptics", haptics); favicons = a.optBoolean("favicons", favicons)
                     presets = a.optString("presets", presets); language = a.optString("language", language)
+                    dialogOpacity = a.optDouble("dialogOpacity", dialogOpacity.toDouble()).toFloat().coerceIn(.2f, 1f)
+                    protection = a.optString("protection", protection); outlineStrength = a.optDouble("outlineStrength", outlineStrength.toDouble()).toFloat().coerceIn(0f, 1f)
+                    localShade = a.optDouble("localShade", localShade.toDouble()).toFloat().coerceIn(0f, .8f)
+                    cropSpec = CropSpec(a.optDouble("cropZoom", 1.0).toFloat().coerceIn(1f, 6f), a.optDouble("cropX", .5).toFloat().coerceIn(0f, 1f), a.optDouble("cropY", .5).toFloat().coerceIn(0f, 1f), a.optInt("cropRotation", 0))
                     context.getSharedPreferences("linkmind", 0).edit().putString("language", language).apply()
                 }
                 backupStatus = t("恢复完成，现有收藏已保留并合并。", "Restored. Existing bookmarks were retained and merged.")
@@ -436,20 +475,20 @@ fun LinkMindApp() {
                     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                     context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
                     var sample = 1
-                    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 2048) sample *= 2
+                    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 4096) sample *= 2
                     val options = BitmapFactory.Options().apply { inSampleSize = sample }
                     val b = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
                         ?: error("Invalid image")
-                    imageFile.outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) }
-                    b.asImageBitmap()
+                    b
                 }
-                bitmap = decoded
+                cropNew = true
+                cropSource = decoded
             } catch (_: Exception) { status = t("图片读取失败", "Image could not be loaded") }
         }
     }
-    LaunchedEffect(mode, imageMode, hex, opacity, blur, autoContrast, scrim, textMode, layout, density, haptics, favicons, presets) {
+    LaunchedEffect(mode, imageMode, hex, opacity, blur, autoContrast, scrim, textMode, layout, density, haptics, favicons, presets, dialogOpacity, protection, outlineStrength, localShade, cropSpec) {
         prefs.edit().putString("mode", mode).putString("imageMode", imageMode).putString("hex", hex)
-            .putFloat("opacity", opacity).putFloat("blur", blur).putFloat("scrim", scrim).putBoolean("autoContrast", autoContrast).putString("textMode", textMode).putString("layout", layout).putString("density", density).putBoolean("haptics", haptics).putBoolean("favicons", favicons).putString("presets", presets).apply()
+            .putFloat("opacity", opacity).putFloat("blur", blur).putFloat("scrim", scrim).putBoolean("autoContrast", autoContrast).putString("textMode", textMode).putString("layout", layout).putString("density", density).putBoolean("haptics", haptics).putBoolean("favicons", favicons).putString("presets", presets).putFloat("dialogOpacity",dialogOpacity).putString("protection",protection).putFloat("outlineStrength",outlineStrength).putFloat("localShade",localShade).putFloat("cropZoom",cropSpec.zoom).putFloat("cropX",cropSpec.centerX).putFloat("cropY",cropSpec.centerY).putInt("cropRotation",cropSpec.rotation).apply()
     }
     val systemDark = isSystemInDarkTheme()
     val imageDark = remember(bitmap) { isDarkImage(bitmap) }
@@ -469,9 +508,24 @@ fun LinkMindApp() {
         secondaryContainer = accent.copy(alpha = 0.18f), onSecondaryContainer = baseScheme.onSurface)
     val readableAccent = if (dark && accent.luminance() < 0.30f) baseScheme.onSurface
         else if (!dark && accent.luminance() > 0.18f) baseScheme.onSurface else accent
+    val fullImage = imageMode == "full" && bitmap != null
+    val samples = remember(bitmap, fullImage) { if (fullImage) bitmap?.let { runCatching { WallpaperSamples(it) }.getOrNull() } else null }
+    val overlay = (if (dark) Color.Black else Color.White).copy(alpha = scrim)
+    val immersion = ImmersionStyle(samples, rootSize, overlay, autoContrast, textMode, protection, outlineStrength, localShade)
+    val topBackground = samples?.sample(androidx.compose.ui.geometry.Offset.Zero, IntSize(rootSize.width, (rootSize.height * .08f).toInt()), rootSize, overlay)
+    val statusInk = if (!showSettings && topBackground != null) immersion.ink(topBackground, scheme.onBackground) else scheme.onBackground
+    val activity = context as? androidx.activity.ComponentActivity
+    SideEffect {
+        activity?.window?.let { window ->
+            WindowCompat.getInsetsController(window, window.decorView).apply {
+                isAppearanceLightStatusBars = statusInk == Color.Black || (statusInk != Color.White && statusInk.luminance() < .5f)
+                isAppearanceLightNavigationBars = !dark
+            }
+        }
+    }
     MaterialTheme(colorScheme = scheme) {
-        CompositionLocalProvider(LocalContentColor provides scheme.onBackground) {
-        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        CompositionLocalProvider(LocalContentColor provides scheme.onBackground, LocalImmersion provides immersion) {
+        Box(Modifier.fillMaxSize().onSizeChanged { rootSize = it }.background(MaterialTheme.colorScheme.background)) {
         Crossfade(targetState = if (imageMode == "full") bitmap else null, label = "background") { bg ->
             if (bg != null) {
                 Image(bg, null, Modifier.fillMaxSize().blur(blur.dp), contentScale = ContentScale.Crop)
@@ -485,18 +539,20 @@ fun LinkMindApp() {
         }) { inSettings ->
         if (!inSettings) Scaffold(containerColor = Color.Transparent, snackbarHost = { SnackbarHost(snackbar) },
             floatingActionButton = {
-                if (layout == "A") ExtendedFloatingActionButton(onClick = { feedback(); showAddDialog = true },
-                    icon = { Icon(Icons.Default.Add, null) }, text = { Text(t("添加网址", "Add URL")) })
-            }, topBar = {
-            TopAppBar(
-                title = { Text("LinkMind", style = MaterialTheme.typography.headlineSmall) },
-                actions = {
-                    IconButton(onClick = { showSettings = true }, modifier = Modifier.pressBounce()) {
-                        Icon(Icons.Default.Settings, contentDescription = t("设置", "Settings"))
+                if (layout == "A") ImmersiveRegion(tint = accent.copy(alpha = opacity), radius = 16) {
+                    TextButton(onClick = { feedback(); showAddDialog = true }, modifier = Modifier.padding(7.dp).pressBounce()) {
+                        Icon(Icons.Default.Add, null); Spacer(Modifier.width(5.dp)); ImmersiveText(t("添加网址", "Add URL"))
                     }
-
                 }
-            )
+            }, topBar = {
+                Box(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 3.dp)) {
+                    ImmersiveRegion(Modifier.fillMaxWidth(), tint = if (fullImage) Color.Transparent else scheme.surface.copy(alpha = opacity), radius = 14) {
+                        Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            ImmersiveText("LinkMind", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                            IconButton(onClick = { showSettings = true }, modifier = Modifier.pressBounce()) { Icon(Icons.Default.Settings, t("设置", "Settings")) }
+                        }
+                    }
+                }
         }) { padding ->
             LazyColumn(
                 modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp),
@@ -511,52 +567,61 @@ fun LinkMindApp() {
                 }
                 item {
                     if (layout == "B") {
-                        Surface(shape = RoundedCornerShape(24.dp), color = accent, contentColor = readableOn(accent)) {
-                            Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Text(t("资源库", "Library"), style = MaterialTheme.typography.labelLarge)
-                                Text(links.size.toString(), style = MaterialTheme.typography.displayMedium)
-                                Text(t("个收藏 · ${categories.size} 个分类", "bookmarks · ${categories.size} categories"))
+                        ImmersiveRegion(Modifier.fillMaxWidth(), tint = accent.copy(alpha = opacity), radius = 20) {
+                            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                ImmersiveText(t("资源库", "Library"), style = MaterialTheme.typography.labelLarge)
+                                ImmersiveText(links.size.toString(), style = MaterialTheme.typography.displaySmall)
+                                ImmersiveText(t("个收藏 · ${categories.size} 个分类", "bookmarks · ${categories.size} categories"))
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                         IconButton(onClick = { feedback(); showAddDialog = true }) { Icon(Icons.Default.Link, t("添加网址", "Add URL")) }
-                                        Text(t("添加", "Add"), style = MaterialTheme.typography.labelMedium)
+                                        ImmersiveText(t("添加", "Add"), style = MaterialTheme.typography.labelMedium)
                                     }
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                         IconButton(onClick = { feedback(); showCategoryEditor = true }) { Icon(Icons.Default.Folder, t("分类管理", "Categories")) }
-                                        Text(t("分类", "Tags"), style = MaterialTheme.typography.labelMedium)
+                                        ImmersiveText(t("分类", "Tags"), style = MaterialTheme.typography.labelMedium)
                                     }
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                         IconButton(onClick = { bookmarkPicker.launch(arrayOf("text/html", "text/*", "application/octet-stream")) }) { Icon(Icons.Default.FileUpload, t("导入", "Import")) }
-                                        Text(t("导入", "Import"), style = MaterialTheme.typography.labelMedium)
+                                        ImmersiveText(t("导入", "Import"), style = MaterialTheme.typography.labelMedium)
                                     }
                                 }
                             }
                         }
                     } else {
-                        Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(t("我的收藏", "My bookmarks"), style = MaterialTheme.typography.headlineLarge)
-                            Text(t("${links.size} 个网址 · ${categories.size} 个分类", "${links.size} bookmarks · ${categories.size} categories"),
-                                style = MaterialTheme.typography.bodyMedium)
+                        ImmersiveRegion(Modifier.fillMaxWidth(), radius = 14) {
+                            Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                ImmersiveText(t("我的收藏", "My bookmarks"), style = MaterialTheme.typography.headlineLarge)
+                                ImmersiveText(t("${links.size} 个网址 · ${categories.size} 个分类", "${links.size} bookmarks · ${categories.size} categories"),
+                                    style = MaterialTheme.typography.bodyMedium)
+                            }
                         }
                     }
-                    if (importStatus.isNotBlank()) Text(importStatus, style = MaterialTheme.typography.bodySmall)
+                    if (importStatus.isNotBlank()) ImmersiveRegion(tint = scheme.surface.copy(alpha = opacity)) { ImmersiveText(importStatus, Modifier.padding(8.dp), style = MaterialTheme.typography.bodySmall) }
                     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    if (!showAddDialog && status.isNotBlank() && !status.startsWith("添加网址，")) Text(status, style = MaterialTheme.typography.bodySmall)
+                    if (!showAddDialog && status.isNotBlank() && !status.startsWith("添加网址，")) ImmersiveRegion(tint = scheme.surface.copy(alpha = opacity)) { ImmersiveText(status, Modifier.padding(8.dp), style = MaterialTheme.typography.bodySmall) }
                 }
                 item {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(t("收藏分类", "Collections"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                        TextButton(onClick = { feedback(); showCategoryEditor = true }) {
-                            Icon(Icons.Default.Add, null); Text(t("管理分类", "Manage"))
+                    ImmersiveRegion(Modifier.fillMaxWidth(), radius = 12) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            ImmersiveText(t("收藏分类", "Collections"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { feedback(); showCategoryEditor = true }) {
+                                Icon(Icons.Default.Add, null); ImmersiveText(t("管理分类", "Manage"))
+                            }
                         }
                     }
                 }
                 item {
-                    OutlinedTextField(searchText, { searchText = it }, modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(4.dp)),
-                        label = { Text(t("搜索收藏", "Search bookmarks")) }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true)
+                    ImmersiveRegion(Modifier.fillMaxWidth(), tint = scheme.surface.copy(alpha = opacity), radius = 16) {
+                        TextField(searchText, { searchText = it }, modifier = Modifier.fillMaxWidth(),
+                            placeholder = { ImmersiveText(t("搜索收藏", "Search bookmarks")) }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true,
+                            shape = RoundedCornerShape(16.dp), colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
+                                focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
+                    }
                 }
                 item {
-                    FlowRow(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)).padding(8.dp).animateContentSize(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ImmersiveRegion(Modifier.fillMaxWidth(), tint = scheme.surface.copy(alpha = opacity), radius = 16) {
+                    FlowRow(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp).animateContentSize(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         (listOf("全部") + categories.map { it.name } + listOf("未分类")).distinct().forEach { name ->
                             FilterChip(selected = selectedCategory == name, onClick = { selectedCategory = name; feedback() }, modifier = Modifier.pressBounce(), label = {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -564,47 +629,51 @@ fun LinkMindApp() {
                                     category?.color?.takeIf { Regex("#[0-9a-fA-F]{6}").matches(it) }?.let { shade ->
                                         Box(Modifier.size(10.dp).clip(RoundedCornerShape(5.dp)).background(Color(android.graphics.Color.parseColor(shade))))
                                     }
-                                    Text(if (name == "全部") t("全部", "All") else listOf(category?.symbol.orEmpty(), name).filter { it.isNotBlank() }.joinToString(" "))
+                                    ImmersiveText(if (name == "全部") t("全部", "All") else listOf(category?.symbol.orEmpty(), name).filter { it.isNotBlank() }.joinToString(" "))
                                 }
                             })
                         }
                     }
                 }
+                }
                 val shown = links.filter {
                     (selectedCategory == "全部" || selectedCategory in it.categories) &&
                         ("${it.title} ${it.url} ${it.description}".contains(searchText, true))
-                }
+                }.sortedByDescending { it.pinned }
                 if (shown.isEmpty()) item {
-                    Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Icon(Icons.Default.Bookmarks, null, Modifier.size(52.dp), tint = readableAccent)
-                        Text(if (links.isEmpty()) t("收藏从这里开始", "Your collection starts here") else t("没有匹配的收藏", "No matching bookmarks"), style = MaterialTheme.typography.titleMedium)
-                        TextButton(onClick = { if (links.isEmpty()) showAddDialog = true else { searchText = ""; selectedCategory = "全部" } }) { Text(if (links.isEmpty()) t("添加第一个网址", "Add your first URL") else t("清除筛选", "Clear filters")) }
+                    ImmersiveRegion(Modifier.fillMaxWidth(), radius = 18) {
+                        Column(Modifier.fillMaxWidth().padding(vertical = 20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Icon(Icons.Default.Bookmarks, null, Modifier.size(44.dp))
+                            ImmersiveText(if (links.isEmpty()) t("收藏从这里开始", "Your collection starts here") else t("没有匹配的收藏", "No matching bookmarks"), style = MaterialTheme.typography.titleMedium)
+                            TextButton(onClick = { if (links.isEmpty()) showAddDialog = true else { searchText = ""; selectedCategory = "全部" } }) { ImmersiveText(if (links.isEmpty()) t("添加第一个网址", "Add your first URL") else t("清除筛选", "Clear filters")) }
+                        }
                     }
                 }
                 items(shown, key = { it.url }) { link ->
-                    Card(modifier = Modifier.animateItem().fillMaxWidth().combinedClickable(onClick = { showingScores = if (link.url in showingScores) showingScores - link.url else showingScores + link.url }, onLongClick = { feedback(); menuLink = link }), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = opacity.coerceIn(0f, 1f)), contentColor = MaterialTheme.colorScheme.onSurfaceVariant)) {
+                    ImmersiveRegion(modifier = Modifier.animateItem().fillMaxWidth().combinedClickable(onClick = { showingScores = if (link.url in showingScores) showingScores - link.url else showingScores + link.url }, onLongClick = { feedback(); menuLink = link }), radius = 18, tint = scheme.surfaceVariant.copy(alpha = opacity)) {
                         Column(Modifier.padding(if (density == "compact") 10.dp else 16.dp), verticalArrangement = Arrangement.spacedBy(if (density == "compact") 4.dp else 8.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 if (favicons) WebsiteIcon(link.url)
-                                Text(link.title, style = MaterialTheme.typography.titleMedium, maxLines = if (density == "compact") 1 else 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                ImmersiveText(link.title, style = MaterialTheme.typography.titleMedium, maxLines = if (density == "compact") 1 else 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                if (link.pinned) Icon(Icons.Filled.PushPin, t("已置顶", "Pinned"), modifier = Modifier.size(20.dp))
                                 IconButton(onClick = { menuLink = link }) { Icon(Icons.Default.MoreVert, t("更多", "More")) }
                             }
-                            Text(link.url, style = MaterialTheme.typography.bodySmall, color = readableAccent, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (link.description.isNotBlank() && density != "compact") Text(link.description, style = MaterialTheme.typography.bodySmall, maxLines = if (density == "detail") 8 else 2)
+                            ImmersiveText(link.url, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (link.description.isNotBlank() && density != "compact") ImmersiveText(link.description, style = MaterialTheme.typography.bodySmall, maxLines = if (density == "detail") 8 else 2)
                             val scores = matches(link.title, link.description, link.url, categories)
                             if (density != "compact") TextButton(onClick = { showingScores = if (link.url in showingScores) showingScores - link.url else showingScores + link.url }) {
-                                Text(t("匹配依据 · ${scores.size} 类", "Matches · ${scores.size} categories"))
+                                ImmersiveText(t("匹配依据 · ${scores.size} 类", "Matches · ${scores.size} categories"))
                             }
                             AnimatedVisibility(density == "detail" || link.url in showingScores) {
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(t("仅展示自动匹配，不改变手动分类", "Automatic matches do not change manual tags"), style = MaterialTheme.typography.labelSmall)
+                                    ImmersiveText(t("仅展示自动匹配，不改变手动分类", "Automatic matches do not change manual tags"), style = MaterialTheme.typography.labelSmall)
                                     if (scores.isEmpty()) Text(t("无匹配", "No match"))
-                                    scores.forEach { m -> Text("${m.name}: ${m.score} · ${m.reasons.joinToString("; ")}", style = MaterialTheme.typography.bodySmall) }
+                                    scores.forEach { m -> ImmersiveText("${m.name}: ${m.score} · ${m.reasons.joinToString("; ")}", style = MaterialTheme.typography.bodySmall) }
                                 }
                             }
                             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 link.categories.forEach { tag ->
-                                    AssistChip(onClick = { selectedCategory = tag }, label = { Text(tag) })
+                                    AssistChip(onClick = { selectedCategory = tag }, label = { ImmersiveText(tag) })
                                 }
                                 Spacer(Modifier.width(8.dp))
                                 IconButton(onClick = {
@@ -620,7 +689,7 @@ fun LinkMindApp() {
                         }
                     }
                 }
-                item { Text(t("当前收藏 ${links.size} 个 · 分类 ${categories.size} 个", "${links.size} bookmarks · ${categories.size} categories"), style = MaterialTheme.typography.labelSmall, modifier = Modifier.background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f), RoundedCornerShape(8.dp)).padding(8.dp)) }
+                item { ImmersiveRegion(tint = scheme.surface.copy(alpha = opacity), radius = 8) { ImmersiveText(t("当前收藏 ${links.size} 个 · 分类 ${categories.size} 个", "${links.size} bookmarks · ${categories.size} categories"), style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(8.dp)) } }
             }
         }
 
@@ -659,16 +728,12 @@ fun LinkMindApp() {
                 Text(t("备份包含私人网址、分类、主题及背景图片，请妥善保管。", "Backups include private URLs, categories, themes and background images. Keep them private."), style = MaterialTheme.typography.bodySmall)
                 if (backupStatus.isNotBlank()) Text(backupStatus, style = MaterialTheme.typography.bodySmall)
                 HorizontalDivider()
-                TextButton(onClick = { instructions = !instructions }, modifier = Modifier.fillMaxWidth()) { Text(t("使用说明", "User guide")) }
-                AnimatedVisibility(instructions) {
-                    Text(t("输入网址并分析；或导入浏览器 HTML 收藏夹。新建分类后输入关键词，点击星星设定 1、3、5 分权重。网址可同时属于多个分类。可搜索、手动编辑分类或删除收藏。外观设置支持背景、主题及透明度。数据保存在本机。",
-                        "Enter a URL to analyze it, or import browser HTML bookmarks. Create categories and tap keyword stars for weights of 1, 3 or 5. A bookmark may have multiple categories. Search, edit categories or delete bookmarks. Appearance supports images, themes and opacity. Data is stored locally."))
-                }
+                OutlinedButton(onClick = { showGuide = true }, modifier = Modifier.fillMaxWidth()) { Text(t("使用说明 · 完整手册", "User guide · Full manual")) }
                 HorizontalDivider()
                 Text(t("开发者", "Developers"), style = MaterialTheme.typography.labelLarge)
                 Text("LoneRanger_X & ChatGPT")
                 Text(t("版本号", "Version"), style = MaterialTheme.typography.labelLarge)
-                Text("V1.7 · Refinement — 精雕细琢")
+                Text("V1.7.1 · Immersion — 沉浸")
                 OutlinedButton(onClick = { showHistory = true }, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Default.History, null); Spacer(Modifier.width(8.dp)); Text(t("开发历程", "Development history"))
                 }
@@ -677,12 +742,12 @@ fun LinkMindApp() {
         }
         }
         pendingBackup?.let { data ->
-            AlertDialog(onDismissRequest = { pendingBackup = null }, title = { Text(t("恢复备份？", "Restore backup?")) },
+            AlertDialog(containerColor = scheme.surface.copy(alpha = dialogOpacity), tonalElevation = 0.dp, onDismissRequest = { pendingBackup = null }, title = { Text(t("恢复备份？", "Restore backup?")) },
                 text = { Text(t("将合并网址和分类，不删除现有收藏，并应用备份中的外观。", "Merge links and categories without deleting existing bookmarks, and apply the backed-up appearance.")) },
                 confirmButton = { TextButton(onClick = { pendingBackup = null; restoreBackup(data) }) { Text(t("恢复", "Restore")) } },
                 dismissButton = { TextButton(onClick = { pendingBackup = null }) { Text(t("取消", "Cancel")) } })
         }
-        if (showAddDialog) AlertDialog(onDismissRequest = { showAddDialog = false },
+        if (showAddDialog) AlertDialog(containerColor = scheme.surface.copy(alpha = dialogOpacity), tonalElevation = 0.dp, onDismissRequest = { showAddDialog = false },
             title = { Text(t("添加网址", "Add URL")) },
             text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedTextField(urlText, { urlText = it }, modifier = Modifier.fillMaxWidth(),
@@ -696,7 +761,7 @@ fun LinkMindApp() {
                     Text(t("自动读取网页并进行关键词分类", "Read page details and match keywords"), style = MaterialTheme.typography.bodySmall)
                     OutlinedButton(onClick = { showAddDialog = false; bookmarkPicker.launch(arrayOf("text/html", "text/*", "application/octet-stream")) },
                         modifier = Modifier.fillMaxWidth().pressBounce()) { Text(t("导入浏览器收藏夹（HTML 文件）", "Import browser bookmarks (HTML)")) }
-                    if (importStatus.isNotBlank()) Text(importStatus, style = MaterialTheme.typography.bodySmall)
+                    if (importStatus.isNotBlank()) ImmersiveRegion(tint = scheme.surface.copy(alpha = opacity)) { ImmersiveText(importStatus, Modifier.padding(8.dp), style = MaterialTheme.typography.bodySmall) }
                     TextButton(onClick = { showBatchInput = !showBatchInput }, modifier = Modifier.pressBounce()) {
                         Text(if (showBatchInput) t("收起批量导入", "Hide batch import") else t("批量导入多个网址", "Batch import URLs"))
                     }
@@ -741,7 +806,7 @@ fun LinkMindApp() {
         if (showCategoryEditor) Dialog(onDismissRequest = { showCategoryEditor = false },
             properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Surface(Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.83f), shape = RoundedCornerShape(26.dp),
-                color = MaterialTheme.colorScheme.surface, tonalElevation = 6.dp) {
+                color = MaterialTheme.colorScheme.surface.copy(alpha = dialogOpacity), tonalElevation = 0.dp) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(t("分类管理", "Manage categories"), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
@@ -836,7 +901,24 @@ fun LinkMindApp() {
                 }
             }
         }
-        if (showHistory) AlertDialog(onDismissRequest = { showHistory = false }, title = { Text(t("开发历程", "Development history")) },
+        if (showGuide) GuideDialog(en, dialogOpacity, { showGuide = false })
+        cropSource?.let { source ->
+            CropEditor(source, cropRatio, if (cropNew) CropSpec() else cropSpec, en, accent, opacity, dialogOpacity, layout, imageMode == "cover",
+                onCancel = { cropSource = null }, onApply = { spec ->
+                    scope.launch {
+                        try {
+                            val cropped = withContext(Dispatchers.IO) {
+                                val b = cropBitmap(source, cropRatio, spec)
+                                if (cropNew) originalFile.outputStream().use { source.compress(Bitmap.CompressFormat.JPEG, 96, it) }
+                                imageFile.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 94, it) }
+                                b.asImageBitmap()
+                            }
+                            cropSpec = spec; bitmap = cropped; cropSource = null; cropNew = false
+                        } catch (_: Exception) { status = t("背景裁剪失败，请重试", "Crop failed. Please try again.") }
+                    }
+                })
+        }
+        if (showHistory) AlertDialog(containerColor = scheme.surface.copy(alpha = dialogOpacity), tonalElevation = 0.dp, onDismissRequest = { showHistory = false }, title = { Text(t("开发历程", "Development history")) },
             text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text("LinkMind · LoneRanger_X & ChatGPT", style = MaterialTheme.typography.titleMedium)
                 Text(t("始于 2026年12月22日", "Started December 22, 2026"))
@@ -846,7 +928,8 @@ fun LinkMindApp() {
                     "V1.4" to t("功能完善：双语与分类管理", "Bilingual interface and category management"),
                     "V1.5" to t("个性化探索：星级权重与背景主题", "Weighted stars and appearance"),
                     "V1.6" to t("正式启程：首个正式版本，原创图标与设置", "First official version: icon and settings"),
-                    "V1.7 · Refinement" to t("精雕细琢：双布局、流畅交互与使用细节", "Refined layouts, transitions and details")
+                    "V1.7 · Refinement" to t("精雕细琢：双布局、流畅交互与使用细节", "Refined layouts, transitions and details"),
+                    "V1.7.1 · Immersion" to t("沉浸：全局透明度、导航栏融合、局部文字保护、背景构图、网址置顶与完整手册", "Immersive surfaces, adaptive text, wallpaper crop, pinned bookmarks and a full guide")
                 ).forEach { (v, description) ->
                     Text(v, color = readableAccent, style = MaterialTheme.typography.titleMedium)
                     Text(description, style = MaterialTheme.typography.bodyMedium)
@@ -854,8 +937,24 @@ fun LinkMindApp() {
                 }
                 Text(t("从整理一个链接开始，让信息变得井然有序。", "Start with one link; make information organized."))
             } }, confirmButton = { TextButton(onClick = { showHistory = false }) { Text(t("完成", "Done")) } })
-        if (appearance) AlertDialog(onDismissRequest = { appearance = false }, title = { Text(t("外观设置", "Appearance")) }, text = {
+        if (appearance && cropSource == null) AlertDialog(containerColor = scheme.surface.copy(alpha = dialogOpacity), tonalElevation = 0.dp, onDismissRequest = { appearance = false }, title = { Text(t("外观设置", "Appearance")) }, text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(t("全局组件不透明度", "Global component opacity") + " ${(opacity * 100).toInt()}%")
+                Slider(opacity, { opacity = it }, valueRange = 0f..1f)
+                Text(t("弹窗不透明度", "Dialog opacity") + " ${(dialogOpacity * 100).toInt()}%")
+                Slider(dialogOpacity, { dialogOpacity = it }, valueRange = .2f..1f)
+                Text(t("局部文字保护", "Local text protection"), style = MaterialTheme.typography.titleMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("none" to t("关闭", "Off"), "outline" to t("描边阴影", "Outline"), "shade" to t("局部遮罩", "Local shade"), "both" to t("同时使用", "Both")).forEach { (v, label) ->
+                        FilterChip(protection == v, { protection = v }, { Text(label) })
+                    }
+                }
+                Text(t("描边与阴影强度", "Outline and shadow strength") + " ${(outlineStrength * 100).toInt()}%")
+                Slider(outlineStrength, { outlineStrength = it })
+                Text(t("局部遮罩强度", "Local shade strength") + " ${(localShade * 100).toInt()}%")
+                Slider(localShade, { localShade = it }, valueRange = 0f..0.8f)
+                Text(t("局部保护不改变全屏图片清晰度；关闭后将只保留自动黑白文字。", "Local protection leaves the wallpaper clear; turning it off keeps only automatic black/white text."), style = MaterialTheme.typography.bodySmall)
+                HorizontalDivider()
                 Text(t("主题模式", "Theme mode"))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf("system" to t("系统", "System"), "light" to t("浅色", "Light"), "dark" to t("深色", "Dark")).forEach { (v, label) -> FilterChip(mode == v, { mode = v }, { Text(label) }) } }
                 Text(t("主题预设", "Presets"))
@@ -882,11 +981,27 @@ fun LinkMindApp() {
                 OutlinedTextField(hex, { hex = it }, label = { Text(t("主题颜色 #RRGGBB", "Theme color #RRGGBB")) }, singleLine = true, isError = !Regex("#[0-9a-fA-F]{6}").matches(hex))
                 Text(t("自定义取色", "Custom color"), style = MaterialTheme.typography.labelLarge)
                 HsvPicker(hex, { hex = it }, en)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { FilterChip(imageMode == "full", { imageMode = "full" }, { Text(t("全屏背景", "Full background")) }); FilterChip(imageMode == "cover", { imageMode = "cover" }, { Text(t("顶部封面", "Top cover")) }) }
-                Button(onClick = { picker.launch(arrayOf("image/*")) }) { Text(t("选择图片", "Choose image")) }
-                TextButton(onClick = { imageFile.delete(); bitmap = null }) { Text(t("移除图片", "Remove image")) }
-                Text(t("卡片不透明度", "Card opacity") + " ${(opacity * 100).toInt()}%")
-                Slider(opacity, { opacity = it }, valueRange = 0f..1f)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("full" to t("全屏背景", "Full background"), "cover" to t("顶部封面", "Top cover")).forEach { (target, label) ->
+                        FilterChip(imageMode == target, {
+                            if (imageMode != target) {
+                                imageMode = target
+                                if (bitmap != null) scope.launch {
+                                    val loaded = withContext(Dispatchers.IO) { BitmapFactory.decodeFile((if (originalFile.exists()) originalFile else imageFile).path) }
+                                    if (loaded != null) { cropNew = !originalFile.exists(); cropSource = loaded }
+                                }
+                            }
+                        }, { Text(label) })
+                    }
+                }
+                Button(onClick = { picker.launch(arrayOf("image/*")) }) { Text(t("选择图片并裁剪", "Choose and crop image")) }
+                if (bitmap != null) TextButton(onClick = {
+                    scope.launch {
+                        val loaded = withContext(Dispatchers.IO) { BitmapFactory.decodeFile((if (originalFile.exists()) originalFile else imageFile).path) }
+                        if (loaded != null) { cropNew = !originalFile.exists(); cropSource = loaded }
+                    }
+                }) { Text(t("重新调整构图", "Reframe wallpaper")) }
+                TextButton(onClick = { imageFile.delete(); originalFile.delete(); cropSpec = CropSpec(); bitmap = null }) { Text(t("移除图片", "Remove image")) }
                 Box(Modifier.fillMaxWidth().height(92.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.background)) {
                     bitmap?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                     Surface(Modifier.padding(8.dp).fillMaxSize(), shape = RoundedCornerShape(10.dp),
@@ -906,7 +1021,7 @@ fun LinkMindApp() {
                     val obj = runCatching { JSONObject(presets) }.getOrDefault(JSONObject())
                     obj.put(presetName.trim(), JSONObject().put("mode", mode).put("hex", hex).put("opacity", opacity)
                         .put("blur", blur).put("scrim", scrim).put("textMode", textMode).put("autoContrast", autoContrast)
-                        .put("imageMode", imageMode).put("layout", layout).put("density", density))
+                        .put("imageMode", imageMode).put("layout", layout).put("density", density).put("dialogOpacity", dialogOpacity).put("protection", protection).put("outlineStrength", outlineStrength).put("localShade", localShade))
                     presets = obj.toString(); presetName = ""
                 }, enabled = presetName.isNotBlank()) { Text(t("保存当前方案", "Save current preset")) }
                 val presetObject = remember(presets) { runCatching { JSONObject(presets) }.getOrDefault(JSONObject()) }
@@ -920,26 +1035,33 @@ fun LinkMindApp() {
                             scrim = profile.optDouble("scrim", scrim.toDouble()).toFloat().coerceIn(0f, .85f)
                             textMode = profile.optString("textMode", textMode); autoContrast = profile.optBoolean("autoContrast", autoContrast)
                             imageMode = profile.optString("imageMode", imageMode); layout = profile.optString("layout", layout); density = profile.optString("density", density)
+                            dialogOpacity = profile.optDouble("dialogOpacity", dialogOpacity.toDouble()).toFloat().coerceIn(.2f, 1f)
+                            protection = profile.optString("protection", protection); outlineStrength = profile.optDouble("outlineStrength", outlineStrength.toDouble()).toFloat().coerceIn(0f, 1f)
+                            localShade = profile.optDouble("localShade", localShade.toDouble()).toFloat().coerceIn(0f, .8f)
                         }, modifier = Modifier.weight(1f)) { Text(name) }
                         IconButton(onClick = { val obj = JSONObject(presets); obj.remove(name); presets = obj.toString() }) { Icon(Icons.Default.Delete, t("删除方案", "Delete preset")) }
                     }
                 }
                 Text(t("方案保存配色和布局，背景图片独立管理。", "Presets save colors and layout; background image is managed separately."), style = MaterialTheme.typography.bodySmall)
-                OutlinedButton(onClick = { mode = "system"; imageMode = "full"; hex = "#4263EB"; opacity = 0.95f; blur = 0f; scrim = 0.45f; textMode = "auto"; autoContrast = true; imageFile.delete(); bitmap = null }) { Text(t("恢复默认外观", "Reset appearance")) }
+                OutlinedButton(onClick = { mode = "system"; imageMode = "full"; hex = "#4263EB"; opacity = 0.95f; blur = 0f; scrim = 0.15f; textMode = "auto"; autoContrast = true; dialogOpacity = .96f; protection = "both"; outlineStrength = .75f; localShade = .28f; imageFile.delete(); originalFile.delete(); cropSpec = CropSpec(); bitmap = null }) { Text(t("恢复默认外观", "Reset appearance")) }
                 if (android.os.Build.VERSION.SDK_INT < 31) Text(t("背景模糊需要 Android 12 或以上", "Blur requires Android 12 or later"))
             }
         }, confirmButton = { TextButton(onClick = { appearance = false }) { Text(t("完成", "Done")) } })
         menuLink?.let { link ->
-            AlertDialog(onDismissRequest = { menuLink = null }, title = { Text(link.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+            AlertDialog(containerColor = scheme.surface.copy(alpha = dialogOpacity), tonalElevation = 0.dp, onDismissRequest = { menuLink = null }, title = { Text(link.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
                 text = { Column {
                     TextButton(onClick = { menuLink = null; runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(link.url))) } }) { Text(t("打开网页", "Open URL")) }
                     TextButton(onClick = { (context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("URL", link.url)); menuLink = null }) { Text(t("复制网址", "Copy URL")) }
                     TextButton(onClick = { menuLink = null; editingLink = link; editLinkCategories.clear(); editLinkCategories.addAll(link.categories.filter { it != "未分类" }) }) { Text(t("编辑分类", "Edit categories")) }
+                    TextButton(onClick = { menuLink = null; feedback(); updateLinks(links.map { if (it.url == link.url) it.copy(pinned = !it.pinned) else it }) }) {
+                        Icon(Icons.Filled.PushPin, null); Spacer(Modifier.width(8.dp)); Text(if (link.pinned) t("取消置顶", "Unpin") else t("置顶网址", "Pin bookmark"))
+                    }
                     TextButton(onClick = { menuLink = null; removeLink(link) }) { Text(t("删除收藏", "Delete bookmark")) }
                 } }, confirmButton = { TextButton(onClick = { menuLink = null }) { Text(t("关闭", "Close")) } })
         }
         if (showManualDialog) {
             AlertDialog(
+                containerColor = scheme.surface.copy(alpha = dialogOpacity), tonalElevation = 0.dp,
                 onDismissRequest = { showManualDialog = false },
                 title = { Text(t("手动添加网址", "Add URL manually")) },
                 text = {
@@ -978,6 +1100,7 @@ fun LinkMindApp() {
         if (editingLink != null) {
             val target = editingLink!!
             AlertDialog(
+                containerColor = scheme.surface.copy(alpha = dialogOpacity), tonalElevation = 0.dp,
                 onDismissRequest = { editingLink = null },
                 title = { Text(t("编辑网址分类", "Edit bookmark categories")) },
                 text = {
@@ -1006,4 +1129,5 @@ fun LinkMindApp() {
     }
 }
 }
+
 

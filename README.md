@@ -72,3 +72,11 @@ LinkMind 不依赖某个浏览器品牌的专用接口，而是读取用户主�
 - Website icons (opt-out), category icons and colors, haptic feedback (opt-out), card styles, long-press actions, undo deletion, saved appearance presets, development history.
 - JSON backup and merge restore includes links, categories, keyword weights, appearance and the current background image. Backups contain private URLs; keep them private.
 - To make future CI APK updates use a stable key, securely configure repository Actions secret `LINKMIND_DEBUG_KEYSTORE_B64` with the base64 of an Android-compatible debug keystore (alias androiddebugkey, standard debug passwords). Never commit the keystore to the public repository. Without the secret the workflow warns and uses the runner debug key. The previous runner's private signing key is not available, so a new stable key cannot retroactively make older signed builds upgradeable. Do not uninstall while data is needed.
+
+
+## V1.7.1 · Immersion (沉浸)
+- Compact full-bleed wallpaper navigation, status-bar contrast, unified opacity for resource panels, search, category wall, bookmarks, statistics and floating Add button. Dialog opacity and local text protection are independently adjustable.
+- Local wallpaper color sampling, adjustable outlined text/shadow and local shade. Background overlay and blur remain independent.
+- Non-destructive wallpaper framing with drag, pinch, zoom, rotation, reset and simplified UI preview. Current cropped image and retained source are included in backup.
+- Pin/unpin bookmarks from long-press or More menu; pins sort first in filtered results and are persisted in backup. Older backups default to unpinned.
+- Full bilingual user guide and development history.
