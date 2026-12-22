@@ -64,3 +64,11 @@ LinkMind 不依赖某个浏览器品牌的专用接口，而是读取用户主�
 - Wrapping category filters, animated item changes and section expansion, press feedback and background transitions.
 - Dedicated bilingual Settings with guide, developers and version.
 - The package name and preference keys are unchanged. Debug builds from fresh CI runners may use different signing keys. Verify signing certificates before attempting an in-place upgrade; do not uninstall an old installation just to install a differently signed APK.
+
+
+## V1.7 · Refinement (精雕细琢)
+- A/B home layout, independent Add URL and Category dialogs, animated settings navigation.
+- HSV picker preserves exact chosen theme color; automatic text contrast is optional. Card opacity is 0–100%.
+- Website icons (opt-out), category icons and colors, haptic feedback (opt-out), card styles, long-press actions, undo deletion, saved appearance presets, development history.
+- JSON backup and merge restore includes links, categories, keyword weights, appearance and the current background image. Backups contain private URLs; keep them private.
+- To make future CI APK updates use a stable key, securely configure repository Actions secret `LINKMIND_DEBUG_KEYSTORE_B64` with the base64 of an Android-compatible debug keystore (alias androiddebugkey, standard debug passwords). Never commit the keystore to the public repository. Without the secret the workflow warns and uses the runner debug key. The previous runner's private signing key is not available, so a new stable key cannot retroactively make older signed builds upgradeable. Do not uninstall while data is needed.

@@ -16,12 +16,25 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
+      - name: Restore persistent signing key if configured
+        env:
+          LINKMIND_DEBUG_KEYSTORE_B64: ${{ secrets.LINKMIND_DEBUG_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$LINKMIND_DEBUG_KEYSTORE_B64" ]; then
+            umask 077
+            mkdir -p "$HOME/.android"
+            printf '%s' "$LINKMIND_DEBUG_KEYSTORE_B64" | base64 --decode > "$HOME/.android/debug.keystore"
+            keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey >/dev/null
+          else
+            echo "::warning::No persistent signing key configured; this debug build may not support in-place upgrades."
+          fi
       - run: gradle :app:assembleDebug --stacktrace
       - name: Verify APK signature
-        run: '"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose app/build/outputs/apk/debug/app-debug.apk'
+        run: '"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk'
       - uses: actions/upload-artifact@v4
         with:
-          name: LinkMind-V1.6-debug
+          name: LinkMind-V1.7-Refinement
           if-no-files-found: error
           path: app/build/outputs/apk/debug/*.apk
+
 
