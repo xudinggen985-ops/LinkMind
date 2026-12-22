@@ -56,3 +56,11 @@ LinkMind 不依赖某个浏览器品牌的专用接口，而是读取用户主�
 - Appearance: system/light/dark, three color presets, custom #RRGGBB, full background or top cover, opacity and blur (Android 12+), reset independent of bookmarks.
 - Build with Android Studio, JDK 17, SDK 35 and Gradle 8.10.2, or run the included GitHub Actions workflow. Debug APK is not release-signed. Existing installation updates require the same signing key.
 - Matching logic tested with standalone Kotlin test (tests/MatchTest.kt); full Android compilation and device UI testing not performed in this environment.
+
+
+## V1.6
+- Adaptive launcher icon; automatic image luminance-based theme adaptation, optional manual white/black text, adjustable overlay, eight presets and RGB/hex customization.
+- Interactive 1–3 star keyword editor; existing stored keyword prefixes remain readable and scores are unchanged.
+- Wrapping category filters, animated item changes and section expansion, press feedback and background transitions.
+- Dedicated bilingual Settings with guide, developers and version.
+- The package name and preference keys are unchanged. Debug builds from fresh CI runners may use different signing keys. Verify signing certificates before attempting an in-place upgrade; do not uninstall an old installation just to install a differently signed APK.
