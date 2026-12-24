@@ -111,13 +111,23 @@ private fun getDeck(dir: java.io.File, id: String, force: Boolean): List<StudyWo
 }
 
 @Composable
-fun WordMoments(en: Boolean) {
+fun WordMoments(en: Boolean,manage:Boolean=false) {
     val ctx = LocalContext.current
     val prefs = remember { ctx.getSharedPreferences("word_moments", 0) }
     var group by remember { mutableStateOf(prefs.getString("group", "all") ?: "all") }
     var expanded by remember { mutableStateOf(false) }
-    var selecting by remember { mutableStateOf(false) }
+    var selecting by remember { mutableStateOf(manage) }
     fun t(zh: String, english: String) = if (en) english else zh
+    var offline by remember(group) {mutableStateOf<List<StudyWord>?>(null)}
+    LaunchedEffect(group) {
+        val ids=decks.filter { group=="all" || it==group }
+        offline=withContext(Dispatchers.IO) { ids.flatMap { id ->
+            ctx.assets.open("$id.tsv").bufferedReader().useLines { rows-> rows.map { row->
+                val a=row.split('\t')
+                w(a[0],a[1],a[2],a[3],a[4],a[5],a[6],a[7],a[8],a[9],id)
+            }.toList() }
+        } }
+    }
     var online by remember { mutableStateOf(prefs.getBoolean("online", false)) }
     var retry by remember { mutableIntStateOf(0) }
     var extra by remember(group, online) { mutableStateOf(emptyList<StudyWord>()) }
@@ -133,8 +143,9 @@ fun WordMoments(en: Boolean) {
             loading = false
         }
     }
-    val eligible = remember(group, extra) {
-        (studyWords.filter { group == "all" || group in it.groups } + extra).distinctBy { it.word.lowercase() }
+    if(offline==null){LinearProgressIndicator(Modifier.fillMaxWidth());return}
+    val eligible = remember(group, extra,offline) {
+        (studyWords.filter { group == "all" || group in it.groups } + offline.orEmpty() + extra).distinctBy { it.word.lowercase() }
     }
     var chosen by remember(group) { mutableStateOf(prefs.getString("last_$group", prefs.getString("word", "")) ?: "") }
     var seen by remember(group) { mutableStateOf(prefs.getStringSet("seen_$group", emptySet()).orEmpty().toSet()) }
@@ -153,6 +164,21 @@ fun WordMoments(en: Boolean) {
         val options = remaining.ifEmpty { eligible.filter { it.word != current.word }.ifEmpty { eligible } }
         record(options.random().word, if (remaining.isEmpty()) emptySet() else history)
     }
+    var reset by remember { mutableStateOf(false) }
+    if(reset)AlertDialog(onDismissRequest={reset=false},title={Text(t("重新开始当前词库？","Restart this deck?"))},confirmButton={TextButton({record(current.word,emptySet());reset=false}){Text(t("重新开始","Restart"))}},dismissButton={TextButton({reset=false}){Text(t("取消","Cancel"))}})
+    if(manage){
+        val n=eligible.count {it.word in seen}
+        Group(t("本轮进度","This round"),true){
+            Text(t("已浏览 $n / ${eligible.size} · 剩余 ${eligible.size-n}","Seen $n / ${eligible.size} · ${eligible.size-n} left"))
+            LinearProgressIndicator(progress={n.toFloat()/eligible.size},modifier=Modifier.fillMaxWidth())
+            TextButton({reset=true}){Text(t("重置当前词库进度","Restart current deck"))}
+            TextButton(enabled=!loading,onClick={
+                online=false;retry=0;extra=emptyList()
+                prefs.edit().putBoolean("online",false).apply()
+                decks.forEach {java.io.File(ctx.cacheDir,"study-$it.tsv").delete()}
+            }){Text(t("清除下载缓存并关闭联网","Clear cache and turn off downloads"))}
+        }
+    }
     ElevatedCard(modifier = Modifier.fillMaxWidth().animateContentSize(), shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -169,7 +195,7 @@ fun WordMoments(en: Boolean) {
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(t("按需下载词包", "Download word packs"), Modifier.weight(1f))
-                        Switch(checked = online, onCheckedChange = {
+                        ToneSwitch(checked = online, onCheckedChange = {
                             online = it; retry = 0; prefs.edit().putBoolean("online", it).apply()
                         })
                     }

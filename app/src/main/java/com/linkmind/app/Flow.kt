@@ -141,7 +141,7 @@ fun searchLinks(links:List<SavedLink>,query:String,filter:String):List<SavedLink
 }
 
 @Composable fun FlowSwitch(label:String,value:Boolean,set:(Boolean)->Unit) {
-    Row(verticalAlignment=Alignment.CenterVertically) { Text(label,Modifier.weight(1f));Switch(value,set) }
+    Row(verticalAlignment=Alignment.CenterVertically) { Text(label,Modifier.weight(1f));ToneSwitch(value,set) }
 }
 
 class ShareActivity:ComponentActivity() {
@@ -230,7 +230,7 @@ class ShareActivity:ComponentActivity() {
                     }
                     if(learned.isNotEmpty())Text(t("根据你的习惯 · ","From your choices · ")+learned.entries.joinToString { "${it.key} (${it.value})" })
                     TextButton({reasons=!reasons}) {Text(t("匹配依据","Match details"))}
-                    if(reasons) matches(title,desc,url,cats).forEach { Text(it.name+" · "+it.reasons.joinToString()) }
+                    if(reasons) matches(title,desc,url,cats).forEach { Text(it.name+" · "+reasonText(it.reasons.joinToString(),en)) }
                     TextButton({details=!details}){Text(t("＋ 备注、标签、新分类","＋ Notes, tags, new category"))}
                     if(details) {
                         DetailsFields(en,note,tags,{note=it},{tags=it})

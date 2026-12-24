@@ -245,9 +245,15 @@ fun CropEditor(source: Bitmap, ratio: Float, initial: CropSpec, en: Boolean,
 }
 
 @Composable
-fun GuideDialog(en: Boolean, opacity: Float, onClose: () -> Unit) {
-    fun t(zh: String, english: String) = if (en) english else zh
-    val chapters = listOf(
+fun HelpPage(en:Boolean) {
+    fun t(a:String,b:String)=if(en)b else a
+    var query by remember {mutableStateOf("")}
+    OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),label={Text(t("搜索问题或功能","Search topics"))},singleLine=true)
+    val chapters=listOf(
+        t("如何打开、查看或编辑收藏？","Open, inspect or edit a bookmark") to t("紧凑模式点按打开，长按后选网站详情或编辑。标准模式点图标或标题打开，点卡片其他区域展开备注。详细模式点匹配依据查看评分。","In compact mode tap to open and hold for details or editing. In standard mode tap the title to visit and the rest to expand. Detailed cards let you expand match scores."),
+        t("为什么网址还没检测？","Why are checks pending?") to t("网址管理 → 自动检测。系统在设备空闲、电量充足且满足所选网络和充电条件时调度，不保证立即运行。仅检查公开 HTTPS，跳过部分敏感链接。只发送 HEAD，不读取正文。三天分别收到 404 或 410 才标记疑似失效。橙点待复查，黄点受限，红点疑似失效。","Link health → Automatic checks. Idle, battery and selected charging and network conditions must be met. Android sets the time. Only public HTTPS pages are eligible. HEAD requests skip page bodies. Three 404 or 410 responses on separate dates trigger a red warning. Amber means retry, yellow means restricted."),
+        t("如何找回单词卡片？","Where is the word card?") to t("设置 → 单词时光，开启首页显示。点击词库名切换级别，点击单词展开短语和例句。清缓存只删除下载的词包。","Open Word moments and enable the card. Tap the deck name to switch, or the word for examples. Clearing cache only removes downloads."),
+        t("如何搜索备注和标签？","How do I search notes and tags?") to t("输入标题片段或备注，可用空格组合不同字段。#开发 搜索标签，@工具 搜索分类。短词优先精确匹配，较长的英文标题允许轻微拼写错误。","Use fragments or combine terms with spaces. #design searches tags and @tools searches collections. Longer English terms tolerate small typos."),
         t("V1.8 · 流转","V1.8 · Flow") to t("浏览器点分享，选 LinkMind。极速模式遇到重复、失败或需要确认的推荐会暂停。搜索支持片段、拼写容错、空格组合、#标签和 @分类。编辑收藏时可添加备注和标签。手动分类将作为本机学习样本，设置里可暂停或清空。备份时可分别选择收藏、外观和进度。每日快照仅保存在应用内，卸载前请导出。","Share a web link to LinkMind. Fast saving pauses for duplicates, failures or uncertain suggestions. Search by fragments, typos, space-separated terms, #tag or @category. Edit a bookmark to add notes and tags. Manual choices train local suggestions. Pause or clear training in Settings. Choose links, theme or progress when exporting. Local snapshots disappear on uninstall."),
         t("1. 快速入门", "1. Getting started") to t(
             "在首页点添加网址，输入完整 URL 或域名，点分析并添加。LinkMind 读取网页标题、简介等信息，按关键词自动归类。读取失败时可手动填写标题、备注与分类。批量导入可每行输入一个网址，也可选择浏览器导出的 HTML 收藏夹。",
@@ -259,11 +265,11 @@ fun GuideDialog(en: Boolean, opacity: Float, onClose: () -> Unit) {
             "通过搜索框与分类标签筛选收藏。长按任意收藏卡片，或点右上角更多菜单，可打开网址、复制网址、编辑分类、置顶或删除。已置顶网址优先显示，图钉标识表示置顶状态，再点取消置顶即可恢复普通排序。删除网址后可通过撤销按钮恢复。",
             "Search and filter using category chips. Long-press a bookmark or open its More menu to open, copy, edit categories, pin or delete. Pinned bookmarks appear first in the current results and display a pin icon. Unpin from the same menu. Undo restores a recently deleted bookmark."),
         t("4. 双布局与卡片样式", "4. Layouts and card styles") to t(
-            "设置 → 界面布局：A 极简风使用独立悬浮添加按钮；B 科技风显示资源库统计及快捷入口。紧凑、标准、详细卡片控制简介和匹配依据显示量。点卡片可展开匹配详情。两种布局共享所有收藏数据。",
-            "Settings > Home layout: A uses a minimal design and a separate Add button; B displays statistics and quick actions. Compact, Standard and Detailed change the amount of description and match details. Tap a card to expand matches. Both layouts share the same bookmarks."),
+            "设置 → 外观与布局 → 首页与卡片：A 极简风使用独立悬浮添加按钮；B 科技风显示资源库统计及快捷入口。紧凑、标准、详细卡片控制简介和匹配依据显示量。详细模式点匹配依据可展开评分。两种布局共享所有收藏数据。",
+            "Settings > Appearance > Home and cards: A uses a minimal design and a separate Add button; B displays statistics and quick actions. Compact, Standard and Detailed change the amount of description and match details. Tap Match details in detailed mode. Both layouts share the same bookmarks."),
         t("5. 主题模式与取色", "5. Theme and custom colors") to t(
-            "设置 → 主题与外观，可选跟随系统、浅色、深色，以及八种预设主题。使用 HSV 取色器调整色相、饱和度和明度，也可以直接输入 #RRGGBB。预览色块显示所选颜色。输入方案名称即可保存配色及布局，点方案名称恢复；背景图片独立管理。",
-            "Settings > Theme & appearance: choose system, light or dark plus eight presets. HSV sliders control hue, saturation and brightness; you can also enter #RRGGBB. The swatch previews the chosen color. Name and save an appearance preset and tap its name to restore; wallpapers are managed separately."),
+            "设置 → 外观与布局 → 主题与外观，可选跟随系统、浅色、深色，以及八种预设主题。使用 HSV 取色器调整色相、饱和度和明度，也可以直接输入 #RRGGBB。预览色块显示所选颜色。输入方案名称即可保存配色及布局，点方案名称恢复；背景图片独立管理。",
+            "Settings > Appearance > Theme & appearance: choose system, light or dark plus eight presets. HSV sliders control hue, saturation and brightness; you can also enter #RRGGBB. The swatch previews the chosen color. Name and save an appearance preset and tap its name to restore; wallpapers are managed separately."),
         t("6. 背景图片与构图", "6. Wallpaper and composition") to t(
             "外观中先选全屏背景或顶部封面，再选择图片并裁剪。编辑器按对应宽高比显示选区；双指缩放，拖动改变显示位置，也可拖动缩放滑块。旋转按钮每次旋转 90°，重置恢复初始位置。预览查看构图及简化界面，应用后才保存。重新调整构图可使用留存的原始图片，改变背景模式后也可重新裁剪。",
             "Choose Full background or Top cover, then select and crop an image. The crop frame follows the chosen aspect ratio. Pinch or use the zoom slider, drag to reframe, rotate in 90-degree increments, or reset. Preview shows composition with simplified UI; Apply saves it. Reframe reuses the retained image. Recrop after changing background modes."),
@@ -274,26 +280,11 @@ fun GuideDialog(en: Boolean, opacity: Float, onClose: () -> Unit) {
             "设置可切换中英文、关闭触觉反馈、关闭网站图标自动访问。网站图标只尝试访问该网站域名，加载失败显示默认图标。背景模糊在 Android 12 及以上支持。",
             "Switch Chinese/English, turn haptics off or disable website icons in Settings. Icons are requested from the website origin; failed requests show a fallback icon. Wallpaper blur is supported on Android 12 and above."),
         t("9. 备份、恢复与升级", "9. Backup, restore and upgrades") to t(
-            "设置 → 数据备份与恢复 → 导出备份，选择安全的位置保存 JSON。包含网址、分类、关键词、置顶状态、外观和背景图片。导入会合并网址和标签，不删除现有收藏，并应用备份外观。备份可能含私人网址，请勿公开分享。升级前先导出，签名冲突时不要直接卸载旧版。",
+            "设置 → 数据与备份 → 导出备份，选择安全的位置保存 JSON。包含网址、分类、关键词、置顶状态、外观和背景图片。导入会合并网址和标签，不删除现有收藏，并应用备份外观。备份可能含私人网址，请勿公开分享。升级前先导出，签名冲突时不要直接卸载旧版。",
             "Settings > Backup & restore > Export backup, then save the JSON somewhere private. It contains URLs, categories, keywords, pins, appearance and wallpaper. Import merges bookmarks and tags without deleting existing bookmarks and applies backed-up appearance. Keep backups private. Export before upgrading; do not uninstall on a signing conflict.")
     )
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxWidth(.94f).fillMaxHeight(.86f), shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface.copy(alpha = opacity)) {
-            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(t("LinkMind 使用手册", "LinkMind user guide"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    TextButton(onClick = onClose) { Text(t("关闭", "Close")) }
-                }
-                HorizontalDivider()
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    chapters.forEach { (title, body) ->
-                        Text(title, style = MaterialTheme.typography.titleMedium)
-                        Text(body, style = MaterialTheme.typography.bodyMedium)
-                        HorizontalDivider()
-                    }
-                }
-            }
-        }
-    }
-}
 
+    val shown=chapters.filter { (a,b)->query.trim().split(" ").all { (a+" "+b).contains(it,true) } }
+    if(shown.isEmpty())Text(t("没有找到，试试更短的关键词。","No results. Try a shorter term."))
+    shown.forEach { (title,body)->key(title,query.isBlank()){ Group(title,query.isNotBlank()){Text(body)} } }
+}
