@@ -28,7 +28,7 @@ jobs:
           else
             echo "::warning::No persistent signing key configured; this debug build may not support in-place upgrades."
           fi
-      - run: gradle :app:assembleDebug --stacktrace
+      - run: gradle :app:testDebugUnitTest :app:assembleDebug --stacktrace
       - name: Verify APK signature
         run: '"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk'
       - uses: actions/upload-artifact@v4

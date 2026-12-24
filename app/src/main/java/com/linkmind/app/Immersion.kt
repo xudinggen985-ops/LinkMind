@@ -133,14 +133,29 @@ fun ImmersiveRegion(
 @Composable
 fun ImmersiveText(
     text: String, modifier: Modifier = Modifier, style: TextStyle = LocalTextStyle.current,
-    maxLines: Int = Int.MAX_VALUE, overflow: TextOverflow = TextOverflow.Clip
+    maxLines: Int = Int.MAX_VALUE, overflow: TextOverflow = TextOverflow.Clip, query:String=""
 ) {
     val ink = LocalInk.current
     val opposing = LocalShadowInk.current
     val strength = LocalImmersion.current.strength
     val outline = opposing != Color.Unspecified
     val px = with(LocalDensity.current) { (0.6f + 1.4f * strength).dp.toPx() }
-    Text(text, modifier = modifier, color = if (ink == Color.Unspecified) LocalContentColor.current else ink,
+    val highlight=MaterialTheme.colorScheme.primary.copy(alpha=.32f)
+    val label=remember(text,query,highlight) {
+        androidx.compose.ui.text.buildAnnotatedString {
+            append(text)
+            if(query.isNotBlank()) for(raw in query.split(" ").take(16)) {
+                val q=raw.trimStart('#','@')
+                if(q.isEmpty()) continue
+                var at=text.indexOf(q,ignoreCase=true)
+                while(at>=0) {
+                    addStyle(androidx.compose.ui.text.SpanStyle(background=highlight,fontWeight=androidx.compose.ui.text.font.FontWeight.Bold),at,at+q.length)
+                    at=text.indexOf(q,at+q.length,ignoreCase=true)
+                }
+            }
+        }
+    }
+    Text(label, modifier = modifier, color = if (ink == Color.Unspecified) LocalContentColor.current else ink,
         style = if (outline) style.copy(shadow = Shadow(opposing.copy(alpha = strength), Offset.Zero, px)) else style,
         maxLines = maxLines, overflow = overflow)
 }

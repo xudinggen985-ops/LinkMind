@@ -1,6 +1,7 @@
 package com.linkmind.app
 
 import android.content.Context
+import androidx.compose.ui.focus.onFocusChanged
 import android.graphics.Bitmap
 import androidx.core.view.WindowCompat
 import androidx.compose.ui.layout.onSizeChanged
@@ -253,6 +254,17 @@ fun LinkMindApp() {
     val keywordRows = remember { mutableStateListOf("" to 0) }
     var editingOriginalName by remember { mutableStateOf<String?>(null) }
     var searchText by remember { mutableStateOf("") }
+    var searchActive by remember { mutableStateOf(false) }
+    var recentTerms by remember { mutableStateOf(emptyList<String>()) }
+    var recentVisits by remember { mutableStateOf(emptyList<String>()) }
+    fun visit(link:SavedLink) {
+        if(link.url.startsWith("https://",true)||link.url.startsWith("http://",true)) {
+            runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,Uri.parse(link.url))) }.onSuccess {
+                recentVisits=(listOf(link.url)+recentVisits).distinct().take(5)
+                if(searchText.isNotBlank())recentTerms=(listOf(searchText.trim())+recentTerms).distinct().take(5)
+            }
+        }
+    }
     var selectedCategory by remember { mutableStateOf("全部") }
     var status by remember { mutableStateOf("添加网址，LinkMind 会尝试读取网页信息并自动分类。") }
     var busy by remember { mutableStateOf(false) }
@@ -324,14 +336,15 @@ fun LinkMindApp() {
                 }
                 val bookmarks = parseBookmarkHtml(content)
                 val existing = links.toMutableList()
+                val known = existing.mapTo(hashSetOf()) { it.url.linkKey() }
                 var added = 0
                 bookmarks.forEach { (url, title) ->
-                    if (existing.none { it.url.linkKey()==url.linkKey() }) {
+                    if (known.add(url.linkKey())) {
                         existing.add(0, SavedLink(url, title, "Imported from browser bookmarks", classify(title, "", url, categories)))
                         added++
                     }
                 }
-                val unresolved = existing.take(added).filter { it.categories == listOf("未分类") }
+                val unresolved = existing.take(added).filter { l -> l.categories == listOf("未分类") || habits.suggest(l.title,l.url,categories).keys.any { it !in l.categories } }
                 existing.removeAll(unresolved.toSet())
                 added -= unresolved.size
                 review(unresolved.reversed())
@@ -510,8 +523,13 @@ fun LinkMindApp() {
                 val mergedCategories = (categories + restoredCategories).groupBy { it.name }.map { (_, group) ->
                     group.first().copy(keywords = group.flatMap { it.keywords }.distinct())
                 }
-                val mergedLinks = (links + restoredLinks).groupBy { it.url.linkKey() }.map { (_, group) ->
-                    combine(group)
+                val mergedLinks=links.toMutableList()
+                val positions=links.mapIndexed { idx,l->l.url.linkKey() to idx }.toMap().toMutableMap()
+                for (restored in restoredLinks) {
+                    val k=restored.url.linkKey()
+                    val idx=positions[k]
+                    if(idx==null){positions[k]=mergedLinks.size;mergedLinks.add(restored)}
+                    else mergedLinks[idx]=combine(listOf(mergedLinks[idx],restored))
                 }
                 if(withProgress) {
                     high=maxOf(high,data.optInt("high",0).coerceIn(0,5000))
@@ -697,10 +715,20 @@ fun LinkMindApp() {
                 }
                 item {
                     ImmersiveRegion(Modifier.fillMaxWidth(), tint = scheme.surface.copy(alpha = opacity), radius = 16) {
-                        TextField(searchText, { searchText = it }, modifier = Modifier.fillMaxWidth(),
+                        TextField(searchText, { searchText = it }, modifier = Modifier.fillMaxWidth().onFocusChanged { searchActive=it.isFocused },
                             placeholder = { ImmersiveText(t("搜索收藏", "Search bookmarks")) }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true,
                             shape = RoundedCornerShape(16.dp), colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
                                 focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
+                    }
+                }
+                if(searchActive && searchText.isBlank() && (recentTerms.isNotEmpty() || recentVisits.isNotEmpty())) item {
+                    Surface(shape=RoundedCornerShape(14.dp)) {
+                        Column(Modifier.padding(10.dp)) {
+                            Text(t("本次搜索与访问","Searches and visits this session"),style=MaterialTheme.typography.labelMedium)
+                            FlowRow { recentTerms.forEach { term->TextButton({searchText=term}){Text(term,maxLines=1)} } }
+                            recentVisits.mapNotNull { url->links.find { it.url==url } }.take(3).forEach { l->TextButton({visit(l)}){Text(l.title,maxLines=1)} }
+                            TextButton({recentTerms=emptyList();recentVisits=emptyList()}){ Text(t("清空记录","Clear history")) }
+                        }
                     }
                 }
                 item {
@@ -735,15 +763,15 @@ fun LinkMindApp() {
                         Column(Modifier.padding(if (density == "compact") 10.dp else 16.dp), verticalArrangement = Arrangement.spacedBy(if (density == "compact") 4.dp else 8.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 if (favicons) WebsiteIcon(link.url)
-                                ImmersiveText(link.title, style = MaterialTheme.typography.titleMedium, maxLines = if (density == "compact") 1 else 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                ImmersiveText(link.title, query=searchText, style = MaterialTheme.typography.titleMedium, maxLines = if (density == "compact") 1 else 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                 if (link.pinned) Icon(Icons.Filled.PushPin, t("已置顶", "Pinned"), modifier = Modifier.size(20.dp))
                                 IconButton(onClick = { menuLink = link }) { Icon(Icons.Default.MoreVert, t("更多", "More")) }
                             }
-                            ImmersiveText(link.url, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (link.description.isNotBlank() && density != "compact") ImmersiveText(link.description, style = MaterialTheme.typography.bodySmall, maxLines = if (density == "detail") 8 else 2)
+                            ImmersiveText(link.url, query=searchText, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (link.description.isNotBlank() && density != "compact") ImmersiveText(link.description, query=searchText, style = MaterialTheme.typography.bodySmall, maxLines = if (density == "detail") 8 else 2)
                             val scores = remember(link,categories) { matches(link.title, link.description, link.url, categories) }
                             if(link.labels.isNotEmpty()) ImmersiveText(link.labels.joinToString("  ") { "#$it" },style=MaterialTheme.typography.labelSmall)
-                            if(link.note.isNotBlank() && (link.url in showingScores || density=="detail" || searchText.isNotEmpty())) ImmersiveText(link.note,style=MaterialTheme.typography.bodyMedium)
+                            if(link.note.isNotBlank() && (link.url in showingScores || density=="detail" || searchText.isNotEmpty())) ImmersiveText(link.note,query=searchText,style=MaterialTheme.typography.bodyMedium)
                             if (density != "compact") TextButton(onClick = { showingScores = if (link.url in showingScores) showingScores - link.url else showingScores + link.url }) {
                                 ImmersiveText(t("匹配依据 · ${scores.size} 类", "Matches · ${scores.size} categories"))
                             }
@@ -763,7 +791,7 @@ fun LinkMindApp() {
                                     editingLink = link; editLinkCategories.clear(); editLinkCategories.addAll(link.categories.filter { it != "未分类" })
                                 }) { Icon(Icons.Default.Edit, contentDescription = t("编辑分类", "Edit categories")) }
                                 IconButton(onClick = {
-                                    context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(link.url)))
+                                    visit(link)
                                 }) { Icon(Icons.Default.OpenInBrowser, contentDescription = t("打开网页", "Open URL")) }
                                 IconButton(onClick = { removeLink(link) }) {
                                     Icon(Icons.Default.Delete, contentDescription = t("删除网址", "Delete URL"))
@@ -920,7 +948,7 @@ fun LinkMindApp() {
                                         val url = page?.first ?: normalized
                                         if (links.none { it.url.linkKey()==url.linkKey() }) {
                                             val item = SavedLink(url, title, desc, classify(title, desc, url, categories))
-                                            if (item.categories == listOf("未分类")) missed[url.linkKey()] = item
+                                            if (item.categories == listOf("未分类") || habits.suggest(title,url,categories).keys.any { it !in item.categories }) missed[url.linkKey()] = item
                                             else { updateLinks(listOf(item) + links); added++ }
                                         }
                                     }
@@ -1190,7 +1218,7 @@ fun LinkMindApp() {
         menuLink?.let { link ->
             AlertDialog(containerColor = scheme.surface.copy(alpha = dialogOpacity), tonalElevation = 0.dp, onDismissRequest = { menuLink = null }, title = { Text(link.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
                 text = { Column {
-                    TextButton(onClick = { menuLink = null; runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(link.url))) } }) { Text(t("打开网页", "Open URL")) }
+                    TextButton(onClick = { menuLink = null; runCatching { visit(link) } }) { Text(t("打开网页", "Open URL")) }
                     TextButton(onClick = { (context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("URL", link.url)); menuLink = null }) { Text(t("复制网址", "Copy URL")) }
                     TextButton(onClick = { menuLink = null; editingLink = link; editLinkCategories.clear(); editLinkCategories.addAll(link.categories.filter { it != "未分类" }) }) { Text(t("编辑分类", "Edit categories")) }
                     TextButton(onClick = { menuLink = null; feedback(); updateLinks(links.map { if (it.url == link.url) it.copy(pinned = !it.pinned) else it }) }) {
@@ -1204,7 +1232,7 @@ fun LinkMindApp() {
                 val items = if (all) pending else pending.take(1)
                 if (tags != null) {
                     val existing = links.mapTo(hashSetOf()) { it.url.linkKey() }
-                    val fresh = items.filter { existing.add(it.url.linkKey()) }.map { it.copy(categories = tags,trained=learn && tags!=listOf("未分类") && habits.suggest(it.title,it.url,categories).keys.toSet()!=tags.toSet()) }
+                    val fresh = items.filter { existing.add(it.url.linkKey()) }.map { it.copy(categories = tags,trained=learn && tags!=listOf("未分类") && (habits.suggest(it.title,it.url,categories).keys+it.categories.filterNot { c->c=="未分类" }).toSet()!=tags.toSet()) }
                     updateLinks(fresh + links); if(fresh.isNotEmpty() && pending.size==1)success=true
                     status = t("已保存 ${fresh.size} 个网址。", "Saved ${fresh.size} URLs.")
                 }
@@ -1236,6 +1264,7 @@ fun LinkMindApp() {
                         val clean = manualUrl.trim()
                         if (clean.isNotBlank()) {
                             val normalized = if (clean.startsWith("http://") || clean.startsWith("https://")) clean else "https://$clean"
+                            if(normalized.hostName().isBlank()){status=t("请输入有效网址","Enter a valid URL");return@TextButton}
                             val item=SavedLink(normalized,manualTitle.trim().ifBlank { normalized },manualDescription.trim(),manualCategories.toList().ifEmpty { listOf("未分类") },note=manualNote.trim(),labels=manualTags.toTags(),trained=learn && manualCategories.isNotEmpty())
                             if(links.none { it.url.linkKey()==normalized.linkKey() }) {
                                 updateLinks(listOf(item)+links);success=true

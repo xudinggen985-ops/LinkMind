@@ -188,11 +188,12 @@ class ShareActivity:ComponentActivity() {
     fun save() {
         if(done)return
         val current=loadLinks(ctx)
+        if(!prefs.contains("high"))prefs.edit().putInt("high",current.size).apply()
         val old=current.find { it.url.linkKey()==url.linkKey() }
         if(old!=null && duplicate==null){duplicate=old;return}
         val item=SavedLink(url,title,desc,choices.toList().ifEmpty { listOf("未分类") },note=note.trim(),labels=tags.toTags(),
             trained=manual && choices.isNotEmpty() && prefs.getBoolean("learn",true))
-        val merged=if(old==null)item else combine(listOf(old,item))
+        val merged=if(old==null)item else combine(listOf(old,item)).copy(trained=if(manual) item.trained else old.trained && choices.toSet()==old.categories.toSet())
         saveLinks(ctx,listOf(merged)+current.filterNot { it.url==old?.url })
         done=true
     }
