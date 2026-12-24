@@ -22,15 +22,13 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -43,11 +41,10 @@ class WallpaperSamples(bitmap: ImageBitmap) {
     private val n = 40
     private val sourceWidth = bitmap.width.toFloat()
     private val sourceHeight = bitmap.height.toFloat()
-    private val grid = bitmap.toPixelMap().let { pixels -> Array(n * n) { i ->
-        val x = ((i % n + .5f) / n * sourceWidth).toInt().coerceIn(0, bitmap.width - 1)
-        val y = ((i / n + .5f) / n * sourceHeight).toInt().coerceIn(0, bitmap.height - 1)
-        pixels[x, y]
-    } }
+    private val grid = Bitmap.createScaledBitmap(bitmap.asAndroidBitmap(), n, n, true).let { tiny ->
+        Array(n * n) { i -> Color(tiny.getPixel(i % n, i / n)) }
+    }
+    val dark = grid.sumOf { it.luminance().toDouble() } / grid.size < .32
     fun sample(position: Offset, bounds: IntSize, root: IntSize, globalOverlay: Color): Color {
         if (root.width <= 0 || root.height <= 0) return Color.Gray
         val scale = max(root.width / sourceWidth, root.height / sourceHeight)
@@ -57,10 +54,10 @@ class WallpaperSamples(bitmap: ImageBitmap) {
         for (y in 0..4) for (x in 0..4) {
             val sx = ((position.x + bounds.width * (x + .5f) / 5 - dx) / (sourceWidth * scale) * n).toInt().coerceIn(0, n - 1)
             val sy = ((position.y + bounds.height * (y + .5f) / 5 - dy) / (sourceHeight * scale) * n).toInt().coerceIn(0, n - 1)
-            val c = globalOverlay.compositeOver(grid[sy * n + sx])
+            val c = grid[sy * n + sx]
             red += c.red; green += c.green; blue += c.blue; count++
         }
-        return Color(red / count, green / count, blue / count)
+        return globalOverlay.compositeOver(Color(red / count, green / count, blue / count))
     }
 }
 data class ImmersionStyle(
@@ -87,12 +84,27 @@ fun ImmersiveRegion(
 ) {
     val style = LocalImmersion.current
     val base = MaterialTheme.colorScheme
-    var position by remember { mutableStateOf(Offset.Zero) }
-    var size by remember { mutableStateOf(IntSize.Zero) }
     val active = style.samples != null
-    val background = style.samples?.sample(position, size, style.root, style.overlay) ?: base.background
-    val combined = tint.compositeOver(background)
-    val foreground = if (active || tint.alpha > 0f) style.ink(combined, base.onSurface) else base.onSurface
+    val tracking = active && style.auto && style.textMode == "auto" && tint.alpha < 1f
+    val initial = if (active || tint.alpha > 0f) style.ink(tint.compositeOver(base.background), base.onSurface) else base.onSurface
+    // Store only the contrast decision in snapshot state. Movement alone never invalidates content.
+    val ink = remember(style, tint, initial) { mutableStateOf(initial) }
+    val track = if (!tracking) Modifier else remember(style, tint, ink) {
+        var last = IntOffset(Int.MIN_VALUE, Int.MIN_VALUE)
+        var bounds = IntSize.Zero
+        val step = max(1, style.root.height / 60)
+        Modifier.onGloballyPositioned { coordinates ->
+            val pos = coordinates.positionInRoot()
+            val cell = IntOffset((pos.x / step).toInt(), (pos.y / step).toInt())
+            if (last != cell || bounds != coordinates.size) {
+                last = cell
+                bounds = coordinates.size
+                val bg = style.samples!!.sample(pos, bounds, style.root, style.overlay)
+                ink.value = contrastInk(tint.compositeOver(bg))
+            }
+        }
+    }
+    val foreground = ink.value
     val counter = if (foreground == Color.White) Color.Black else Color.White
     val shade = if (active && protect && style.protection in listOf("shade", "both")) {
         // Protection is local and fades as a card becomes opaque. Exact card opacity itself is unchanged.
@@ -103,14 +115,14 @@ fun ImmersiveRegion(
         outline = foreground.copy(alpha = .60f), outlineVariant = foreground.copy(alpha = .3f))
     val shadowEnabled = active && protect && style.protection in listOf("outline", "both") && style.strength > 0f
     val shape = RoundedCornerShape(radius.dp)
-    Box(modifier.onGloballyPositioned { position = it.positionInRoot(); size = it.size }.clip(shape)
+    Box(modifier.then(track).clip(shape)
         .background(tint).background(shade)) {
         MaterialTheme(colorScheme = themed) {
             CompositionLocalProvider(LocalContentColor provides foreground,
                 LocalInk provides foreground, LocalShadowInk provides if (shadowEnabled) counter else Color.Unspecified) {
                 val textStyle = LocalTextStyle.current
                 if (shadowEnabled) {
-                    val shadow = Shadow(counter.copy(alpha = style.strength), Offset(0f, 1f), 2f + style.strength * 5f)
+                    val shadow = Shadow(counter.copy(alpha = style.strength), Offset(0f, 1f), 1f + style.strength * 2f)
                     ProvideTextStyle(textStyle.copy(shadow = shadow)) { content() }
                 } else content()
             }
@@ -128,14 +140,9 @@ fun ImmersiveText(
     val strength = LocalImmersion.current.strength
     val outline = opposing != Color.Unspecified
     val px = with(LocalDensity.current) { (0.6f + 1.4f * strength).dp.toPx() }
-    Box(modifier) {
-        if (outline) Text(text, Modifier.clearAndSetSemantics {}, color = opposing.copy(alpha = strength),
-            style = style.copy(drawStyle = Stroke(width = px * 2), shadow = Shadow(opposing, Offset(0f, 1f), px * 2)),
-            maxLines = maxLines, overflow = overflow)
-        Text(text, color = if (ink == Color.Unspecified) LocalContentColor.current else ink,
-            style = if (outline) style.copy(shadow = Shadow(opposing.copy(alpha = strength), Offset(0f, 1f), px * 2)) else style,
-            maxLines = maxLines, overflow = overflow)
-    }
+    Text(text, modifier = modifier, color = if (ink == Color.Unspecified) LocalContentColor.current else ink,
+        style = if (outline) style.copy(shadow = Shadow(opposing.copy(alpha = strength), Offset.Zero, px)) else style,
+        maxLines = maxLines, overflow = overflow)
 }
 
 data class CropSpec(val zoom: Float = 1f, val centerX: Float = .5f, val centerY: Float = .5f, val rotation: Int = 0)
@@ -273,3 +280,4 @@ fun GuideDialog(en: Boolean, opacity: Float, onClose: () -> Unit) {
         }
     }
 }
+

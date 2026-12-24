@@ -19,6 +19,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 
+import kotlinx.coroutines.*
+
 private data class StudyWord(
     val word: String, val pos: String, val zh: String, val en: String,
     val phrase: String, val phraseZh: String, val example: String, val exampleZh: String,
@@ -62,27 +64,94 @@ private val studyWords = listOf(
     w("evolve","v.","逐渐发展；演变","to develop gradually over time","evolve over time","随着时间演变","The project continued to evolve over time.","这个项目随着时间不断发展。","描述长期变化时。","When describing gradual change.","ielts","toefl")
 )
 
+private val decks = listOf("gaokao", "ielts", "toefl")
+private const val packLimit = 64 * 1024
+private const val packRoot = "https://raw.githubusercontent.com/xudinggen985-ops/LinkMind/linkmind-1.7.3/words/"
+
+private fun parseDeck(bytes: ByteArray, id: String): List<StudyWord> {
+    require(id in decks && bytes.size in 1..packLimit)
+    val lines = bytes.toString(Charsets.UTF_8).lineSequence().filter { it.isNotBlank() }.take(201).toList()
+    require(lines.size in 1..200)
+    return lines.map { row ->
+        val f = row.split('\t')
+        require(f.size == 10 && f.all { it.isNotBlank() && it.length <= 300 } && f[0].length <= 50)
+        w(f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8], f[9], id)
+    }
+}
+
+private fun getDeck(dir: java.io.File, id: String, force: Boolean): List<StudyWord> {
+    require(id in decks)
+    val file = java.io.File(dir, "study-$id.tsv")
+    val cached = runCatching { require(file.length() in 1L..packLimit.toLong()); parseDeck(file.readBytes(), id) }.getOrNull()
+    if (!force && cached != null && System.currentTimeMillis() - file.lastModified() in 0L..86400000L) return cached
+    return try {
+        val connection = java.net.URL("$packRoot$id.tsv").openConnection() as javax.net.ssl.HttpsURLConnection
+        val bytes = try {
+            connection.connectTimeout = 4000
+            connection.readTimeout = 5000
+            connection.instanceFollowRedirects = false
+            require(connection.responseCode == 200 && connection.contentLengthLong <= packLimit)
+            connection.inputStream.use { input ->
+                val out = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(4096)
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    require(out.size() + n <= packLimit)
+                    out.write(buffer, 0, n)
+                }
+                out.toByteArray()
+            }
+        } finally { connection.disconnect() }
+        val parsed = parseDeck(bytes, id)
+        val tmp = java.io.File.createTempFile("deck", ".tmp", dir)
+        try { tmp.writeBytes(bytes); check(tmp.renameTo(file)) } finally { tmp.delete() }
+        parsed
+    } catch (_: Exception) { cached.orEmpty() }
+}
+
 @Composable
 fun WordMoments(en: Boolean) {
     val ctx = LocalContext.current
     val prefs = remember { ctx.getSharedPreferences("word_moments", 0) }
     var group by remember { mutableStateOf(prefs.getString("group", "all") ?: "all") }
-    var chosen by remember { mutableStateOf(prefs.getString("word", "") ?: "") }
     var expanded by remember { mutableStateOf(false) }
     var selecting by remember { mutableStateOf(false) }
     fun t(zh: String, english: String) = if (en) english else zh
-    val eligible = remember(group) { studyWords.filter { group == "all" || group in it.groups } }
-    val current = eligible.firstOrNull { it.word == chosen } ?: eligible.first()
-    fun refresh() {
-        val options = eligible.filter { it.word != current.word }.ifEmpty { eligible }
-        chosen = options.random().word
-        prefs.edit().putString("word", chosen).apply()
-    }
-    LaunchedEffect(group) {
-        if (eligible.none { it.word == chosen }) {
-            chosen = eligible.random().word
-            prefs.edit().putString("word", chosen).apply()
+    var online by remember { mutableStateOf(prefs.getBoolean("online", false)) }
+    var retry by remember { mutableIntStateOf(0) }
+    var extra by remember(group, online) { mutableStateOf(emptyList<StudyWord>()) }
+    var loading by remember(group, online) { mutableStateOf(online) }
+    LaunchedEffect(group, online, retry) {
+        if (online) {
+            loading = true
+            val ids = decks.filter { group == "all" || it == group }
+            val force = retry > 0
+            extra = withContext(Dispatchers.IO) {
+                ids.map { id -> async { getDeck(ctx.cacheDir, id, force) } }.awaitAll().flatten()
+            }
+            loading = false
         }
+    }
+    val eligible = remember(group, extra) {
+        (studyWords.filter { group == "all" || group in it.groups } + extra).distinctBy { it.word.lowercase() }
+    }
+    var chosen by remember(group) { mutableStateOf(prefs.getString("last_$group", prefs.getString("word", "")) ?: "") }
+    var seen by remember(group) { mutableStateOf(prefs.getStringSet("seen_$group", emptySet()).orEmpty().toSet()) }
+    val current = eligible.firstOrNull { it.word == chosen } ?: eligible.firstOrNull { it.word !in seen } ?: eligible.first()
+    fun record(word: String, history: Set<String>) {
+        chosen = word
+        seen = history + word
+        prefs.edit().putString("last_$group", word).putStringSet("seen_$group", seen).apply()
+    }
+    LaunchedEffect(group, current.word, loading) {
+        if (!loading && (current.word != chosen || current.word !in seen)) record(current.word, seen)
+    }
+    fun refresh() {
+        val history = seen + current.word
+        val remaining = eligible.filter { it.word !in history }
+        val options = remaining.ifEmpty { eligible.filter { it.word != current.word }.ifEmpty { eligible } }
+        record(options.random().word, if (remaining.isEmpty()) emptySet() else history)
     }
     ElevatedCard(modifier = Modifier.fillMaxWidth().animateContentSize(), shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
@@ -98,12 +167,26 @@ fun WordMoments(en: Boolean) {
             }
             AnimatedVisibility(selecting) {
                 Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(t("按需下载词包", "Download word packs"), Modifier.weight(1f))
+                        Switch(checked = online, onCheckedChange = {
+                            online = it; retry = 0; prefs.edit().putBoolean("online", it).apply()
+                        })
+                    }
+                    if (online) TextButton(enabled = !loading, onClick = { retry++ }) {
+                        Text(t("更新词包", "Update packs"))
+                    }
                     listOf("all" to t("混合词汇", "Mixed"), "gaokao" to t("高考词汇精选", "Gaokao selection"),
                         "ielts" to t("雅思词汇精选", "IELTS selection"), "toefl" to t("托福词汇精选", "TOEFL selection")).forEach { (id, label) ->
-                        TextButton(onClick = { group = id; prefs.edit().putString("group", id).apply(); selecting = false }) { Text(label) }
+                        TextButton(onClick = { retry = 0; group = id; prefs.edit().putString("group", id).apply(); selecting = false }) { Text(label) }
                     }
                 }
             }
+            if (online) Text(when {
+                loading -> t("正在加载词包…", "Loading packs…")
+                extra.isEmpty() -> t("词包不可用，已使用内置词库", "Packs unavailable. Using built-in words.")
+                else -> t("内置 + 缓存 · ${eligible.size} 词", "Built-in + cached · ${eligible.size} words")
+            }, style = MaterialTheme.typography.labelSmall)
             Column(Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(vertical = 4.dp)) {
                 Text(current.word, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(4.dp))
@@ -120,7 +203,7 @@ fun WordMoments(en: Boolean) {
                     if (!en) Text(current.exampleZh, style = MaterialTheme.typography.bodySmall)
                     Text(t("使用场景", "When to use it"), style = MaterialTheme.typography.labelLarge)
                     Text(if (en) current.contextEn else current.contextZh)
-                    Text(t("离线精选词条：本分类 ${eligible.size} 词；非完整官方词表。", "Offline selection: ${eligible.size} words; not an exhaustive official list."),
+                    Text(t("精选词条：本分类 ${eligible.size} 词；非完整官方词表。", "Selection: ${eligible.size} words; not an exhaustive official list."),
                         style = MaterialTheme.typography.bodySmall)
                 }
             }
@@ -149,3 +232,4 @@ fun AnniversaryCard(en: Boolean, onClose: () -> Unit) {
         }
     }
 }
+

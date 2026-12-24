@@ -49,7 +49,6 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.Image
@@ -205,21 +204,6 @@ private fun Modifier.pressBounce(): Modifier {
 private fun readableOn(color: Color): Color =
     if (color.luminance() > 0.179f) Color.Black else Color.White
 
-private fun isDarkImage(bitmap: ImageBitmap?): Boolean? = bitmap?.let { image ->
-    runCatching {
-        val pixels = image.toPixelMap()
-        var light = 0f
-        var count = 0
-        for (y in 0 until image.height step maxOf(1, image.height / 16)) {
-            for (x in 0 until image.width step maxOf(1, image.width / 16)) {
-                light += pixels[x, y].luminance()
-                count++
-            }
-        }
-        light / count < 0.32f
-    }.getOrNull()
-}
-
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun LinkMindApp() {
@@ -271,6 +255,10 @@ fun LinkMindApp() {
         categories = newCategories
         saveCategories(context, newCategories)
     }
+    var pending by remember { mutableStateOf(emptyList<SavedLink>()) }
+    fun review(items: List<SavedLink>) {
+        pending = (pending + items).distinctBy { it.url.lowercase() }
+    }
     fun addOne(raw: String) {
         val candidate = raw.trim()
         if (candidate.isBlank()) return
@@ -281,6 +269,11 @@ fun LinkMindApp() {
                 val (url, title, desc) = inspectPage(candidate)
                 val matched = classify(title, desc, url, categories)
                 if (links.none { it.url.equals(url, true) }) {
+                    if (matched == listOf("未分类")) {
+                        status = ""
+                        review(listOf(SavedLink(url, title, desc, matched)))
+                        return@launch
+                    }
                     updateLinks(listOf(SavedLink(url, title, desc, matched)) + links)
                     status = t("已添加并归入：", "Added to: ") + matched.joinToString(", ")
                 } else status = t("这个网址已经在收藏列表中。", "This URL is already saved.")
@@ -298,6 +291,7 @@ fun LinkMindApp() {
 
     val bookmarkPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) scope.launch {
+            busy = true
             try {
                 val content = withContext(Dispatchers.IO) {
                     context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
@@ -312,12 +306,16 @@ fun LinkMindApp() {
                         added++
                     }
                 }
+                val unresolved = existing.take(added).filter { it.categories == listOf("未分类") }
+                existing.removeAll(unresolved.toSet())
+                added -= unresolved.size
+                review(unresolved.reversed())
                 updateLinks(existing)
-                importStatus = t("识别到 ${bookmarks.size} 个网址，新增 $added 个；重复网址已跳过。",
-                    "Found ${bookmarks.size} URLs; added $added. Duplicates skipped.")
+                importStatus = t("识别到 ${bookmarks.size} 个网址，已自动归类 $added 个，重复网址已跳过。",
+                    "Found ${bookmarks.size} URLs; auto-filed $added. Duplicates skipped.")
             } catch (_: Exception) {
                 importStatus = t("导入失败：请选择 HTML 格式的书签文件。", "Import failed. Please select a bookmark HTML file.")
-            }
+            } finally { busy = false }
         }
     }
 
@@ -369,7 +367,11 @@ fun LinkMindApp() {
     BackHandler(showSettings) { if (showHistory) showHistory = false else if (showGuide) showGuide = false else if (appearance) appearance = false else showSettings = false }
     val imageFile = remember { File(context.filesDir, "background.jpg") }
     val originalFile = remember { File(context.filesDir, "background-original.jpg") }
-    var bitmap by remember { mutableStateOf(BitmapFactory.decodeFile(imageFile.path)?.asImageBitmap()) }
+    var bitmap by remember { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(imageFile.path) {
+        val loaded = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(imageFile.path)?.asImageBitmap() }
+        if (bitmap == null && imageFile.exists()) bitmap = loaded
+    }
     fun appearanceJson(): JSONObject = JSONObject().put("mode", mode).put("imageMode", imageMode).put("hex", hex)
         .put("opacity", opacity).put("blur", blur).put("scrim", scrim).put("autoContrast", autoContrast)
         .put("textMode", textMode).put("layout", layout).put("density", density).put("haptics", haptics)
@@ -495,7 +497,15 @@ fun LinkMindApp() {
             .putFloat("opacity", opacity).putFloat("blur", blur).putFloat("scrim", scrim).putBoolean("autoContrast", autoContrast).putString("textMode", textMode).putString("layout", layout).putString("density", density).putBoolean("haptics", haptics).putBoolean("favicons", favicons).putString("presets", presets).putFloat("dialogOpacity",dialogOpacity).putString("protection",protection).putFloat("outlineStrength",outlineStrength).putFloat("localShade",localShade).putFloat("cropZoom",cropSpec.zoom).putFloat("cropX",cropSpec.centerX).putFloat("cropY",cropSpec.centerY).putInt("cropRotation",cropSpec.rotation).apply()
     }
     val systemDark = isSystemInDarkTheme()
-    val imageDark = remember(bitmap) { isDarkImage(bitmap) }
+    val fullImage = imageMode == "full" && bitmap != null
+    val source = if (fullImage) bitmap else null
+    val samples by produceState<WallpaperSamples?>(null, source) {
+        value = null
+        if (source != null) value = withContext(Dispatchers.Default) {
+            runCatching { WallpaperSamples(source) }.getOrNull()
+        }
+    }
+    val imageDark = samples?.dark
     val dark = when {
         textMode == "white" -> true
         textMode == "black" -> false
@@ -512,8 +522,6 @@ fun LinkMindApp() {
         secondaryContainer = accent.copy(alpha = 0.18f), onSecondaryContainer = baseScheme.onSurface)
     val readableAccent = if (dark && accent.luminance() < 0.30f) baseScheme.onSurface
         else if (!dark && accent.luminance() > 0.18f) baseScheme.onSurface else accent
-    val fullImage = imageMode == "full" && bitmap != null
-    val samples = remember(bitmap, fullImage) { if (fullImage) bitmap?.let { runCatching { WallpaperSamples(it) }.getOrNull() } else null }
     val overlay = (if (dark) Color.Black else Color.White).copy(alpha = scrim)
     val immersion = ImmersionStyle(samples, rootSize, overlay, autoContrast, textMode, protection, outlineStrength, localShade)
     val topBackground = samples?.sample(androidx.compose.ui.geometry.Offset.Zero, IntSize(rootSize.width, (rootSize.height * .08f).toInt()), rootSize, overlay)
@@ -748,7 +756,7 @@ fun LinkMindApp() {
                         easterPrefs.edit().putInt("version_taps", 0).apply()
                         showAnniversary = true
                     }
-                }) { Text("V1.7.2 · Word Moments") }
+                }) { Text("V1.7.3 · Word Moments") }
                 AnimatedVisibility(versionMessage) {
                     Text(t("这里什么都没有", "There is nothing here."), style = MaterialTheme.typography.bodySmall)
                 }
@@ -777,7 +785,7 @@ fun LinkMindApp() {
                         else Text(t("分析并添加网址", "Analyze & Add URL"))
                     }
                     Text(t("自动读取网页并进行关键词分类", "Read page details and match keywords"), style = MaterialTheme.typography.bodySmall)
-                    OutlinedButton(onClick = { showAddDialog = false; bookmarkPicker.launch(arrayOf("text/html", "text/*", "application/octet-stream")) },
+                    OutlinedButton(enabled = !busy, onClick = { showAddDialog = false; bookmarkPicker.launch(arrayOf("text/html", "text/*", "application/octet-stream")) },
                         modifier = Modifier.fillMaxWidth().pressBounce()) { Text(t("导入浏览器收藏夹（HTML 文件）", "Import browser bookmarks (HTML)")) }
                     if (importStatus.isNotBlank()) ImmersiveRegion(tint = scheme.surface.copy(alpha = opacity)) { ImmersiveText(importStatus, Modifier.padding(8.dp), style = MaterialTheme.typography.bodySmall) }
                     TextButton(onClick = { showBatchInput = !showBatchInput }, modifier = Modifier.pressBounce()) {
@@ -792,7 +800,7 @@ fun LinkMindApp() {
                             batchText = ""; showBatchInput = false; showAddDialog = false
                             scope.launch {
                                 busy = true
-                                var added = 0; var fallback = 0
+                                var added = 0; val missed = linkedMapOf<String, SavedLink>()
                                 try {
                                     for (candidate in batch) {
                                         val normalized = if (candidate.startsWith("http://") || candidate.startsWith("https://")) candidate else "https://$candidate"
@@ -801,13 +809,16 @@ fun LinkMindApp() {
                                         val page = runCatching { inspectPage(candidate) }.getOrNull()
                                         val title = page?.second ?: normalized
                                         val desc = page?.third ?: ""
-                                        if (page == null) fallback++
+
                                         val url = page?.first ?: normalized
                                         if (links.none { it.url.equals(url, true) }) {
-                                            updateLinks(listOf(SavedLink(url, title, desc, classify(title, desc, url, categories))) + links); added++
+                                            val item = SavedLink(url, title, desc, classify(title, desc, url, categories))
+                                            if (item.categories == listOf("未分类")) missed[url.lowercase()] = item
+                                            else { updateLinks(listOf(item) + links); added++ }
                                         }
                                     }
-                                    status = t("已导入 $added 个网址，其中 $fallback 个读取失败，已保留网址。", "Imported $added URLs; $fallback could not be read and were kept as URLs.")
+                                    review(missed.values.toList())
+                                    status = t("已自动归类 $added 个网址。", "Auto-filed $added URLs.")
                                 } finally { busy = false }
                             }
                         }, enabled = !busy && batchText.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
@@ -842,7 +853,7 @@ fun LinkMindApp() {
                                 Text(t("分类颜色", "Category color"), style = MaterialTheme.typography.labelLarge)
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     listOf("", "#E53935", "#F57C00", "#FBC02D", "#008577", "#0097A7", "#4263EB", "#D81B60", "#8754A1").forEach { shade ->
-                                        FilterChip(categoryColor == shade, { categoryColor = shade }, { 
+                                        FilterChip(categoryColor == shade, { categoryColor = shade }, {
                                             if (shade.isBlank()) Text(t("默认", "Default")) else Box(Modifier.size(18.dp).clip(RoundedCornerShape(9.dp)).background(Color(android.graphics.Color.parseColor(shade))))
                                         })
                                     }
@@ -919,7 +930,7 @@ fun LinkMindApp() {
                 }
             }
         }
-        if (showAnniversary) AnniversaryCard(en) { showAnniversary = false }
+        if (showAnniversary) AnniversaryCard(en) { versionMessage = false; showAnniversary = false }
         if (showGuide) GuideDialog(en, dialogOpacity, { showGuide = false })
         cropSource?.let { source ->
             CropEditor(source, cropRatio, if (cropNew) CropSpec() else cropSpec, en, accent, opacity, dialogOpacity, layout, imageMode == "cover",
@@ -965,11 +976,11 @@ fun LinkMindApp() {
                 Slider(dialogOpacity, { dialogOpacity = it }, valueRange = .2f..1f)
                 Text(t("局部文字保护", "Local text protection"), style = MaterialTheme.typography.titleMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("none" to t("关闭", "Off"), "outline" to t("描边阴影", "Outline"), "shade" to t("局部遮罩", "Local shade"), "both" to t("同时使用", "Both")).forEach { (v, label) ->
+                    listOf("none" to t("关闭", "Off"), "outline" to t("轻量阴影", "Soft shadow"), "shade" to t("局部遮罩", "Local shade"), "both" to t("同时使用", "Both")).forEach { (v, label) ->
                         FilterChip(protection == v, { protection = v }, { Text(label) })
                     }
                 }
-                Text(t("描边与阴影强度", "Outline and shadow strength") + " ${(outlineStrength * 100).toInt()}%")
+                Text(t("阴影强度", "Shadow strength") + " ${(outlineStrength * 100).toInt()}%")
                 Slider(outlineStrength, { outlineStrength = it })
                 Text(t("局部遮罩强度", "Local shade strength") + " ${(localShade * 100).toInt()}%")
                 Slider(localShade, { localShade = it }, valueRange = 0f..0.8f)
@@ -1079,6 +1090,18 @@ fun LinkMindApp() {
                     TextButton(onClick = { menuLink = null; removeLink(link) }) { Text(t("删除收藏", "Delete bookmark")) }
                 } }, confirmButton = { TextButton(onClick = { menuLink = null }) { Text(t("关闭", "Close")) } })
         }
+        if (pending.isNotEmpty() && !showManualDialog) {
+            ReviewUnmatched(pending.first(), pending.size, categories, en, scheme.surface.copy(alpha = dialogOpacity)) { tags, all ->
+                val items = if (all) pending else pending.take(1)
+                if (tags != null) {
+                    val existing = links.mapTo(hashSetOf()) { it.url.lowercase() }
+                    val fresh = items.filter { existing.add(it.url.lowercase()) }.map { it.copy(categories = tags) }
+                    updateLinks(fresh + links)
+                    status = t("已保存 ${fresh.size} 个网址。", "Saved ${fresh.size} URLs.")
+                }
+                pending = pending.drop(items.size)
+            }
+        }
         if (showManualDialog) {
             AlertDialog(
                 containerColor = scheme.surface.copy(alpha = dialogOpacity), tonalElevation = 0.dp,
@@ -1151,3 +1174,40 @@ fun LinkMindApp() {
 }
 
 
+
+@Composable
+private fun ReviewUnmatched(item: SavedLink, count: Int, categories: List<Category>, en: Boolean,
+                            surface: Color, finish: (List<String>?, Boolean) -> Unit) {
+    fun t(zh: String, english: String) = if (en) english else zh
+    val selected = remember(item.url) { mutableStateListOf<String>() }
+    val uncategorized = listOf("未分类")
+    AlertDialog(onDismissRequest = {}, containerColor = surface, tonalElevation = 0.dp,
+        title = { Text(t("未匹配到分类，手动分类吗？", "No match. Choose categories?")) },
+        text = { key(item.url) {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (count > 1) Text(t("还有 $count 个待处理", "$count left to review"))
+                Text(item.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (item.title != item.url) Text(item.url, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                if (categories.isEmpty()) Text(t("还没有分类，可先到「管理分类」创建。", "Create a collection in Manage first."))
+                categories.forEach { c ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(c.name in selected, { if (it) selected.add(c.name) else selected.remove(c.name) })
+                        Text(c.name)
+                    }
+                }
+                if (count > 1) {
+                    TextButton(onClick = { finish(uncategorized, true) }) {
+                        Text(t("剩余全部存入未分类", "Save all remaining as uncategorized"))
+                    }
+                    TextButton(onClick = { finish(null, true) }) { Text(t("取消剩余导入", "Cancel remaining")) }
+                }
+            }
+        } },
+        confirmButton = { Button(enabled = selected.isNotEmpty(), onClick = { finish(selected.toList(), false) }) {
+            Text(t("保存分类", "Save selection"))
+        } },
+        dismissButton = {
+            TextButton(onClick = { finish(null, false) }) { Text(t("跳过", "Skip")) }
+            TextButton(onClick = { finish(uncategorized, false) }) { Text(t("存入未分类", "Save uncategorized")) }
+        })
+}
