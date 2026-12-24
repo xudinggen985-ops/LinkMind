@@ -1,42 +1,69 @@
-name: Build Android APK
-on: [workflow_dispatch, push]
+name: Archive LinkMind versions
+on:
+  push:
+    branches: [archive-linkmind-v1]
 permissions:
-  contents: read
+  contents: write
+  actions: read
 jobs:
-  build:
+  archive:
     runs-on: ubuntu-latest
+    timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - name: Prepare SDK 35 using runner command-line tools
-        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.10.2'
-      - name: Restore persistent signing key if configured
+      - name: Verify original builds and publish versioned releases
+        shell: bash
         env:
-          LINKMIND_DEBUG_KEYSTORE_B64: ${{ secrets.LINKMIND_DEBUG_KEYSTORE_B64 }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [ -n "$LINKMIND_DEBUG_KEYSTORE_B64" ]; then
-            umask 077
-            mkdir -p "$HOME/.android"
-            printf '%s' "$LINKMIND_DEBUG_KEYSTORE_B64" | base64 --decode > "$HOME/.android/debug.keystore"
-            keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey >/dev/null
-          else
-            echo "::warning::No persistent signing key configured; this debug build may not support in-place upgrades."
-          fi
-      - run: gradle :app:testDebugUnitTest :app:assembleDebug --stacktrace
-      - name: Verify APK signature
-        run: '"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk'
-      - uses: actions/upload-artifact@v4
-        with:
-          name: LinkMind-V1.9.0
-          if-no-files-found: error
-          path: app/build/outputs/apk/debug/*.apk
-
-
-
-
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          test "$repo" = xudinggen985-ops/LinkMind
+          git clone --bare "https://github.com/$repo.git" history.git
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          cat > versions <<'LIST'
+          1.5 aa90224f343ac5d72d29fbdfb8c08086ad1faf1e 17531452647 906eba1fd8c38c261e9d539e423e5d6a725cee4b511b52649b81ff61f5dd7951 51022419516 星级关键词、自定义主题与壁纸 / Weighted keywords and themes
+          1.6 ea96bbaf2e47b04a9fc91e2691623385b0dba707 17534992242 1a3fd46a98920ede8352837c483ad6d5947d5c856c6e547c18a08a54bc994ec1 51031276255 应用图标、分类布局和文字对比度 / App icon and category layout
+          1.7 f772b5d83645373146d243008034ac1ff9a4c652 17543062106 e65960ebc577b8153fbf74dd6758ce9fc69fc5e3daa5db8fd1027ab61bc560f8 51049612667 双布局、交互动效与数据备份 / Dual layouts, motion and backups
+          1.7.1 5b653b682217c5e588414757104836567aea9884 17546276376 d3dddb83e43799783c1cf52213f575a53792fef54daefc759bb79363283d424e 51056331470 沉浸式壁纸、背景裁剪与文字保护 / Wallpaper cropping and contrast
+          1.7.2 f5af02fdb62fb2c956fc908e1438e8ba3f4d225b 17547597646 3d4060e064d9774a22e06707a7a0e1393a86528e03a406a4b6a72ed83b096803 51061622214 单词时光与纪念彩蛋 / Word Moments and anniversary card
+          1.7.3 8047139cb73cda3a9dc3331897d8d4281e22f8b9 17766317916 95b06274f05cc63834c62cd79f05b63bf131ca5527d573f236bd94825911b560 51583551790 流畅度优化、联网词包与分类确认 / Smoother scrolling, word packs and review
+          1.8.0 60a8cd7aafa24173a3bd0cd17076dbf930986627 17769385656 76aa0d262902f34eae670ed1d16723174115f7de533ad04badaa3609bc236960 51588159503 分享收藏、智能搜索与自学习分类 / Share to save, search and local learning
+          1.9.0 ca319877d97fd77039a65fcf921bb0b659f411f8 17770129622 91180f47e8a92f401866ffae583413e7181d8bd3bb9928940e0c39411f962211 51594600408 设置重构、600 词离线库与网址健康检测 / Grouped settings, 600 offline words and link checks
+          LIST
+          while read -r v commit id checksum run summary; do
+            prefix="LinkMind-V$v"
+            gh api "repos/$repo/actions/artifacts/$id/zip" > "$id.zip"
+            echo "$checksum  $id.zip" | sha256sum -c -
+            mapfile -t files < <(unzip -Z1 "$id.zip" | grep -Ei '[.]apk$')
+            test "${#files[@]}" = 1
+            unzip -p "$id.zip" "${files[0]}" > "$prefix.apk"
+            "$tools/apksigner" verify "$prefix.apk"
+            "$tools/aapt" dump badging "$prefix.apk" > manifest
+            head -1 manifest | grep -F "name='com.linkmind.app'" | grep -F "versionName='$v'"
+            git --git-dir=history.git archive --format=zip --prefix="$prefix/" -o "$prefix-source.zip" "$commit"
+            unzip -tq "$prefix-source.zip"
+            sha256sum "$prefix.apk" "$prefix-source.zip" > "$prefix-SHA256SUMS.txt"
+            cat > "$prefix.md" <<NOTES
+          $summary
+          
+          **下载 / Downloads**
+          
+          - [$prefix.apk](https://github.com/$repo/releases/download/v$v/$prefix.apk) · Android 原始调试安装包 / Original debug build
+          - [$prefix-source.zip](https://github.com/$repo/releases/download/v$v/$prefix-source.zip) · 对应源码 / Matching source
+          - [构建记录 / Build](https://github.com/$repo/actions/runs/$run) · [提交 / Commit](https://github.com/$repo/commit/$commit)
+          
+          不同版本的签名可能不同。更换版本前请先导出备份。旧版可能无法读取新版备份。
+          Signatures may differ between versions. Export your data before switching. Older versions may not read newer backups.
+          NOTES
+          done < versions
+          
+          while read -r v commit id checksum run summary; do
+            prefix="LinkMind-V$v"
+            if gh release view "v$v" -R "$repo" >/dev/null 2>&1; then
+              echo "Already published: v$v"
+              continue
+            fi
+            latest=false
+            if [ "$v" = 1.9.0 ]; then latest=true; fi
+            gh release create "v$v" -R "$repo" --target "$commit" --title "LinkMind V$v" --notes-file "$prefix.md" --latest="$latest" "$prefix.apk" "$prefix-source.zip" "$prefix-SHA256SUMS.txt"
+          done < versions
