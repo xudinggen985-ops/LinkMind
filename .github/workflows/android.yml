@@ -57,6 +57,7 @@ jobs:
           NOTES
           done < versions
           
+          gh auth setup-git
           while read -r v commit id checksum run summary; do
             prefix="LinkMind-V$v"
             if gh release view "v$v" -R "$repo" >/dev/null 2>&1; then
@@ -65,5 +66,7 @@ jobs:
             fi
             latest=false
             if [ "$v" = 1.9.0 ]; then latest=true; fi
-            gh release create "v$v" -R "$repo" --target "$commit" --title "LinkMind V$v" --notes-file "$prefix.md" --latest="$latest" "$prefix.apk" "$prefix-source.zip" "$prefix-SHA256SUMS.txt"
+            if ! git --git-dir=history.git push "https://github.com/$repo.git" "$commit:refs/tags/v$v"; then echo "Tag pending for $v";continue; fi
+            gh release create "v$v" -R "$repo" --verify-tag --title "LinkMind V$v" --notes-file "$prefix.md" --latest="$latest" "$prefix.apk" "$prefix-source.zip" "$prefix-SHA256SUMS.txt" || echo "Pending release $v"
           done < versions
+          for v in 1.5 1.6 1.7 1.7.1 1.7.2 1.7.3 1.8.0 1.9.0;do gh release view "v$v" -R "$repo" --json url;done
