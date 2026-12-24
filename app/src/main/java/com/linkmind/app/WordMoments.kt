@@ -227,6 +227,7 @@ fun AnniversaryCard(en: Boolean, onClose: () -> Unit) {
                     style = MaterialTheme.typography.bodyMedium)
                 Text("LoneRanger_X  ×  ChatGPT", style = MaterialTheme.typography.labelLarge)
                 Text(t("2026 · 持续创造", "2026 · Keep creating"), style = MaterialTheme.typography.labelMedium)
+                Album(en)
                 TextButton(onClick = onClose) { Text(t("收好这份纪念", "Keep this moment")) }
             }
         }

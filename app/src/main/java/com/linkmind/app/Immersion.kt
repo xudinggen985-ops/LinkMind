@@ -233,6 +233,7 @@ fun CropEditor(source: Bitmap, ratio: Float, initial: CropSpec, en: Boolean,
 fun GuideDialog(en: Boolean, opacity: Float, onClose: () -> Unit) {
     fun t(zh: String, english: String) = if (en) english else zh
     val chapters = listOf(
+        t("V1.8 · 流转","V1.8 · Flow") to t("浏览器点分享，选 LinkMind。极速模式遇到重复、失败或需要确认的推荐会暂停。搜索支持片段、拼写容错、空格组合、#标签和 @分类。编辑收藏时可添加备注和标签。手动分类将作为本机学习样本，设置里可暂停或清空。备份时可分别选择收藏、外观和进度。每日快照仅保存在应用内，卸载前请导出。","Share a web link to LinkMind. Fast saving pauses for duplicates, failures or uncertain suggestions. Search by fragments, typos, space-separated terms, #tag or @category. Edit a bookmark to add notes and tags. Manual choices train local suggestions. Pause or clear training in Settings. Choose links, theme or progress when exporting. Local snapshots disappear on uninstall."),
         t("1. 快速入门", "1. Getting started") to t(
             "在首页点添加网址，输入完整 URL 或域名，点分析并添加。LinkMind 读取网页标题、简介等信息，按关键词自动归类。读取失败时可手动填写标题、备注与分类。批量导入可每行输入一个网址，也可选择浏览器导出的 HTML 收藏夹。",
             "Tap Add URL, enter a URL or domain, then Analyze & Add. LinkMind reads the page title and description and matches category keywords. If reading fails, enter details and choose categories manually. Batch import accepts one URL per line; browser bookmark HTML files are also supported."),

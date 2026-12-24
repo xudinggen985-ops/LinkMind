@@ -94,7 +94,7 @@ import org.json.JSONObject
 data class Category(val name: String, val keywords: List<String>, val symbol: String = "", val color: String = "")
 data class SavedLink(
     val url: String, val title: String, val description: String,
-    val categories: List<String>, val addedAt: Long = System.currentTimeMillis(), val pinned: Boolean = false
+    val categories: List<String>, val addedAt: Long = System.currentTimeMillis(), val pinned: Boolean = false, val note:String="", val labels:List<String> = emptyList(), val trained:Boolean=false
 )
 
 class MainActivity : ComponentActivity() {
@@ -109,7 +109,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private fun loadLinks(context: Context): MutableList<SavedLink> {
+fun loadLinks(context: Context): MutableList<SavedLink> {
     val raw = context.getSharedPreferences("linkmind", Context.MODE_PRIVATE)
         .getString("links", "[]") ?: "[]"
     val arr = JSONArray(raw)
@@ -121,17 +121,17 @@ private fun loadLinks(context: Context): MutableList<SavedLink> {
                 val a = o.getJSONArray("categories")
                 List(a.length()) { j -> a.optString(j) }.filter { it.isNotBlank() }
             } else o.optString("category").split("|").filter { it.isNotBlank() }.ifEmpty { listOf("未分类") },
-            addedAt = o.optLong("addedAt", System.currentTimeMillis()), pinned = o.optBoolean("pinned", false)
+            addedAt = o.optLong("addedAt", System.currentTimeMillis()), pinned = o.optBoolean("pinned", false), note=o.optString("note"), labels=o.readLabels(), trained=o.optBoolean("trained")
         )
     }
 }
-private fun saveLinks(context: Context, links: List<SavedLink>) {
+fun saveLinks(context: Context, links: List<SavedLink>) {
     val arr = JSONArray()
     links.forEach { arr.put(JSONObject().put("url", it.url).put("title", it.title)
-        .put("description", it.description).put("categories", JSONArray(it.categories)).put("addedAt", it.addedAt).put("pinned", it.pinned)) }
+        .put("description", it.description).put("categories", JSONArray(it.categories)).put("addedAt", it.addedAt).put("pinned", it.pinned).details(it)) }
     context.getSharedPreferences("linkmind", Context.MODE_PRIVATE).edit().putString("links", arr.toString()).apply()
 }
-private fun loadCategories(context: Context): MutableList<Category> {
+fun loadCategories(context: Context): MutableList<Category> {
     val raw = context.getSharedPreferences("linkmind", Context.MODE_PRIVATE).getString("categories", null)
     if (raw == null) return mutableListOf(
         Category("学习", listOf("课程", "教程", "学习", "考试", "文档", "study", "tutorial")),
@@ -145,7 +145,7 @@ private fun loadCategories(context: Context): MutableList<Category> {
         Category(o.getString("name"), o.getString("keywords").split("|").filter { it.isNotBlank() }, o.optString("symbol"), o.optString("color"))
     }
 }
-private fun saveCategories(context: Context, categories: List<Category>) {
+fun saveCategories(context: Context, categories: List<Category>) {
     val arr = JSONArray()
     categories.forEach { arr.put(JSONObject().put("name", it.name).put("keywords", it.keywords.joinToString("|")).put("symbol", it.symbol).put("color", it.color)) }
     context.getSharedPreferences("linkmind", Context.MODE_PRIVATE).edit().putString("categories", arr.toString()).apply()
@@ -154,8 +154,8 @@ private fun keyword(raw: String): Pair<String, Int> {
     val stars = raw.takeWhile { it == '★' || it == '*' }.length.coerceIn(1, 3)
     return raw.trimStart('★', '*').trim() to stars
 }
-private data class Match(val name: String, val score: Int, val reasons: List<String>)
-private fun matches(title: String, desc: String, url: String, categories: List<Category>): List<Match> {
+data class Match(val name: String, val score: Int, val reasons: List<String>)
+fun matches(title: String, desc: String, url: String, categories: List<Category>): List<Match> {
     val fields = listOf("Title" to title, "Description" to desc, "URL" to url)
     return categories.mapNotNull { c ->
         val hits = c.keywords.map(::keyword).filter { it.first.isNotBlank() }
@@ -169,7 +169,7 @@ private fun matches(title: String, desc: String, url: String, categories: List<C
 }
 private fun classify(title: String, desc: String, url: String, categories: List<Category>): List<String> =
     matches(title, desc, url, categories).map { it.name }.ifEmpty { listOf("未分类") }
-private suspend fun inspectPage(input: String): Triple<String, String, String> = withContext(Dispatchers.IO) {
+suspend fun inspectPage(input: String): Triple<String, String, String> = withContext(Dispatchers.IO) {
     val normalized = if (input.startsWith("http://") || input.startsWith("https://")) input else "https://$input"
     val doc = Jsoup.connect(normalized).userAgent("Mozilla/5.0 LinkMind/1.0").timeout(12000).followRedirects(true).get()
     val title = doc.title().ifBlank { normalized }
@@ -215,6 +215,27 @@ fun LinkMindApp() {
     val en = language == "en"
     fun t(zh: String, english: String) = if (en) english else zh
 
+    val flow = remember { context.flowPrefs() }
+    var learn by remember { mutableStateOf(flow.getBoolean("learn",true)) }
+    var fast by remember { mutableStateOf(flow.getBoolean("fast",false)) }
+    var stars by remember { mutableStateOf(flow.getBoolean("stars",true)) }
+    var greet by remember { mutableStateOf(flow.getBoolean("greet",true)) }
+    var success by remember { mutableStateOf(false) }
+    var badge by remember { mutableIntStateOf(-1) }
+    var high by remember { mutableIntStateOf(flow.getInt("high",links.size)) }
+    var duplicate by remember { mutableStateOf<SavedLink?>(null) }
+    var scan by remember { mutableStateOf(false) }
+    var reset by remember { mutableStateOf(false) }
+    val habits = remember(links,learn) { Habits(if(learn) links else emptyList()) }
+    val storePrefs = remember { context.getSharedPreferences("linkmind",0) }
+    DisposableEffect(storePrefs) {
+        val listener=android.content.SharedPreferences.OnSharedPreferenceChangeListener { _,key ->
+            if(key=="links") links=loadLinks(context).toList()
+            if(key=="categories") categories=loadCategories(context).toList()
+        }
+        storePrefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { storePrefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
     var urlText by remember { mutableStateOf("") }
     var categoryName by remember { mutableStateOf("") }
     var categorySymbol by remember { mutableStateOf("") }
@@ -247,6 +268,8 @@ fun LinkMindApp() {
     var editingLink by remember { mutableStateOf<SavedLink?>(null) }
     val editLinkCategories = remember { mutableStateListOf<String>() }
 
+    var manualNote by remember { mutableStateOf("") }
+    var manualTags by remember { mutableStateOf("") }
     fun updateLinks(newLinks: List<SavedLink>) {
         links = newLinks
         saveLinks(context, newLinks)
@@ -257,7 +280,7 @@ fun LinkMindApp() {
     }
     var pending by remember { mutableStateOf(emptyList<SavedLink>()) }
     fun review(items: List<SavedLink>) {
-        pending = (pending + items).distinctBy { it.url.lowercase() }
+        pending = (pending + items).distinctBy { it.url.linkKey() }
     }
     fun addOne(raw: String) {
         val candidate = raw.trim()
@@ -268,17 +291,19 @@ fun LinkMindApp() {
             try {
                 val (url, title, desc) = inspectPage(candidate)
                 val matched = classify(title, desc, url, categories)
-                if (links.none { it.url.equals(url, true) }) {
-                    if (matched == listOf("未分类")) {
+                if (links.none { it.url.linkKey()==url.linkKey() }) {
+                    if (matched == listOf("未分类") || habits.suggest(title,url,categories).keys.any { it !in matched }) {
                         status = ""
                         review(listOf(SavedLink(url, title, desc, matched)))
                         return@launch
                     }
                     updateLinks(listOf(SavedLink(url, title, desc, matched)) + links)
+                    success=true
                     status = t("已添加并归入：", "Added to: ") + matched.joinToString(", ")
-                } else status = t("这个网址已经在收藏列表中。", "This URL is already saved.")
+                } else { duplicate=SavedLink(url,title,desc,matched);status="" }
             } catch (_: Exception) {
                 manualUrl = if (candidate.startsWith("http")) candidate else "https://$candidate"
+                manualNote="";manualTags=""
                 manualTitle = manualUrl
                 manualDescription = ""
                 manualCategories.clear()
@@ -301,7 +326,7 @@ fun LinkMindApp() {
                 val existing = links.toMutableList()
                 var added = 0
                 bookmarks.forEach { (url, title) ->
-                    if (existing.none { it.url.equals(url, true) }) {
+                    if (existing.none { it.url.linkKey()==url.linkKey() }) {
                         existing.add(0, SavedLink(url, title, "Imported from browser bookmarks", classify(title, "", url, categories)))
                         added++
                     }
@@ -350,6 +375,12 @@ fun LinkMindApp() {
     var presets by remember { mutableStateOf(prefs.getString("presets", "{}") ?: "{}") }
     var presetName by remember { mutableStateOf("") }
     var backupStatus by remember { mutableStateOf("") }
+    var withLinks by remember { mutableStateOf(true) }
+    var withTheme by remember { mutableStateOf(true) }
+    var withProgress by remember { mutableStateOf(true) }
+    var auto by remember { mutableStateOf(flow.getBoolean("daily",false)) }
+    var last by remember { mutableLongStateOf(flow.getLong("last",0L)) }
+    var local by remember { mutableLongStateOf(flow.getLong("local",0L)) }
     var pendingBackup by remember { mutableStateOf<JSONObject?>(null) }
     fun feedback() { if (haptics) haptic.performHapticFeedback(HapticFeedbackType.LongPress) }
     fun removeLink(link: SavedLink) {
@@ -365,6 +396,14 @@ fun LinkMindApp() {
     }
     var showingScores by remember { mutableStateOf(setOf<String>()) }
     BackHandler(showSettings) { if (showHistory) showHistory = false else if (showGuide) showGuide = false else if (appearance) appearance = false else showSettings = false }
+    LaunchedEffect(links.size,busy) {
+        if(!flow.contains("high")) flow.edit().putInt("high",high).apply()
+        if(!busy && links.size>high) {
+            val reached=levels.indexOfLast { it<=links.size }
+            if(reached>=0 && levels[reached]>high) badge=reached
+            high=links.size;flow.edit().putInt("high",high).apply()
+        }
+    }
     val imageFile = remember { File(context.filesDir, "background.jpg") }
     val originalFile = remember { File(context.filesDir, "background-original.jpg") }
     var bitmap by remember { mutableStateOf<ImageBitmap?>(null) }
@@ -376,22 +415,37 @@ fun LinkMindApp() {
         .put("opacity", opacity).put("blur", blur).put("scrim", scrim).put("autoContrast", autoContrast)
         .put("textMode", textMode).put("layout", layout).put("density", density).put("haptics", haptics)
         .put("favicons", favicons).put("presets", presets).put("language", language).put("dialogOpacity", dialogOpacity).put("protection", protection).put("outlineStrength", outlineStrength).put("localShade", localShade).put("cropZoom", cropSpec.zoom).put("cropX", cropSpec.centerX).put("cropY", cropSpec.centerY).put("cropRotation", cropSpec.rotation)
+    LaunchedEffect(auto,links,categories,busy) {
+        if(auto && links.isNotEmpty() && !busy && System.currentTimeMillis()-local>=86400000L) {
+            kotlinx.coroutines.delay(1200)
+            val snapshot=links;val groups=categories;val level=high
+            try {
+                withContext(Dispatchers.IO){writeLocal(context,snapshot,groups,level)}
+                local=System.currentTimeMillis();flow.edit().putLong("local",local).apply()
+            } catch(_:java.lang.Exception){backupStatus=t("本地快照失败","Local snapshot failed")}
+        }
+    }
+    fun dateLabel(time:Long)=if(time==0L)t("暂无","Never") else java.text.DateFormat.getDateTimeInstance().format(java.util.Date(time))
     val exportBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) scope.launch {
             try {
-                val data = JSONObject().put("format", "LinkMindBackup").put("version", 1)
-                data.put("links", JSONArray().apply { links.forEach { link ->
-                    put(JSONObject().put("url", link.url).put("title", link.title).put("description", link.description).put("categories", JSONArray(link.categories)).put("addedAt", link.addedAt).put("pinned", link.pinned))
-                } })
-                data.put("categories", JSONArray().apply { categories.forEach { c ->
-                    put(JSONObject().put("name", c.name).put("keywords", JSONArray(c.keywords)).put("symbol", c.symbol).put("color", c.color))
-                } })
-                data.put("appearance", appearanceJson())
+                val list=if(withLinks)links else emptyList()
+                val groups=if(withLinks)categories else emptyList()
+                val theme=if(withTheme) appearanceJson() else null
+                val progress=withProgress;val peak=high
                 withContext(Dispatchers.IO) {
+                    val data=packData(list,groups)
+                    if(progress)data.put("high",peak).put("study",context.studyBackup())
+                    if(theme!=null) {
+                        data.put("appearance",theme)
                     if (imageFile.exists()) data.put("background", android.util.Base64.encodeToString(imageFile.readBytes(), android.util.Base64.NO_WRAP))
                     if (originalFile.exists()) data.put("backgroundOriginal", android.util.Base64.encodeToString(originalFile.readBytes(), android.util.Base64.NO_WRAP))
-                    context.contentResolver.openOutputStream(uri)?.use { it.write(data.toString().toByteArray(Charsets.UTF_8)) } ?: error("Cannot write")
+                    }
+                    val bytes=data.toString().toByteArray(Charsets.UTF_8)
+                    require(bytes.size<=32000000)
+                    context.contentResolver.openOutputStream(uri,"wt")?.use { it.write(bytes) } ?: error("Cannot write")
                 }
+                last=System.currentTimeMillis();flow.edit().putLong("last",last).apply()
                 backupStatus = t("备份已保存，请妥善保管。", "Backup saved. Keep it private.")
             } catch (_: Exception) { backupStatus = t("备份失败", "Backup failed") }
         }
@@ -406,10 +460,13 @@ fun LinkMindApp() {
                         out.toByteArray()
                     } ?: error("Cannot read")
                     JSONObject(String(bytes, Charsets.UTF_8)).also {
-                        require(it.optString("format") == "LinkMindBackup" && it.optInt("version") == 1)
+                        require(it.optString("format") == "LinkMindBackup" && it.optInt("version") in 1..2)
                         require(it.getJSONArray("links").length() <= 100000 && it.getJSONArray("categories").length() <= 10000)
                     }
                 }
+                withLinks=data.getJSONArray("links").length()+data.getJSONArray("categories").length()>0
+                withTheme=data.has("appearance")
+                withProgress=data.has("high") || data.has("study")
                 pendingBackup = data
             } catch (_: Exception) { backupStatus = t("无效或无法读取的 LinkMind 备份", "Invalid or unreadable LinkMind backup") }
         }
@@ -417,6 +474,8 @@ fun LinkMindApp() {
     fun restoreBackup(data: JSONObject) {
         scope.launch {
             try {
+                if(!withLinks) data.put("links",JSONArray()).put("categories",JSONArray())
+                if(!withTheme) {data.remove("appearance");data.remove("background");data.remove("backgroundOriginal")}
                 val ca = data.getJSONArray("categories")
                 val restoredCategories = List(ca.length()) { i ->
                     val o = ca.getJSONObject(i); val keys = o.getJSONArray("keywords")
@@ -427,7 +486,7 @@ fun LinkMindApp() {
                     val o = la.getJSONObject(i); val tags = o.getJSONArray("categories")
                     val url = o.getString("url")
                     require(url.startsWith("https://") || url.startsWith("http://"))
-                    SavedLink(url, o.getString("title"), o.optString("description"), List(tags.length()) { j -> tags.getString(j) }.ifEmpty { listOf("未分类") }, o.optLong("addedAt", System.currentTimeMillis()), o.optBoolean("pinned", false))
+                    SavedLink(url, o.getString("title"), o.optString("description"), List(tags.length()) { j -> tags.getString(j) }.ifEmpty { listOf("未分类") }, o.optLong("addedAt", System.currentTimeMillis()), o.optBoolean("pinned", false),o.optString("note"),o.readLabels(),o.optBoolean("trained"))
                 }
                 val decoded = withContext(Dispatchers.IO) {
                     if (data.has("background")) {
@@ -451,10 +510,18 @@ fun LinkMindApp() {
                 val mergedCategories = (categories + restoredCategories).groupBy { it.name }.map { (_, group) ->
                     group.first().copy(keywords = group.flatMap { it.keywords }.distinct())
                 }
-                val mergedLinks = (links + restoredLinks).groupBy { it.url.lowercase() }.map { (_, group) ->
-                    group.first().copy(categories = group.flatMap { it.categories }.distinct(), pinned = group.any { it.pinned })
+                val mergedLinks = (links + restoredLinks).groupBy { it.url.linkKey() }.map { (_, group) ->
+                    combine(group)
                 }
-                updateCategories(mergedCategories); updateLinks(mergedLinks)
+                if(withProgress) {
+                    high=maxOf(high,data.optInt("high",0).coerceIn(0,5000))
+                    data.optJSONObject("study")?.let {context.studyRestore(it)}
+                }
+                if(withLinks) {
+                    high=maxOf(high,mergedLinks.size)
+                    updateCategories(mergedCategories); updateLinks(mergedLinks)
+                }
+                flow.edit().putInt("high",high).apply()
                 data.optJSONObject("appearance")?.let { a ->
                     mode = a.optString("mode", mode); imageMode = a.optString("imageMode", imageMode)
                     hex = a.optString("hex", hex); opacity = a.optDouble("opacity", opacity.toDouble()).toFloat().coerceIn(0f, 1f)
@@ -534,6 +601,11 @@ fun LinkMindApp() {
                 isAppearanceLightNavigationBars = !dark
             }
         }
+    }
+    val results by produceState<List<SavedLink>>(emptyList(),links,searchText,selectedCategory) {
+        val data=links;val query=searchText;val filter=selectedCategory
+        if(query.isNotEmpty()) kotlinx.coroutines.delay(90)
+        value=withContext(Dispatchers.Default){ searchLinks(data,query,filter) }
     }
     MaterialTheme(colorScheme = scheme) {
         CompositionLocalProvider(LocalContentColor provides scheme.onBackground, LocalImmersion provides immersion) {
@@ -648,10 +720,7 @@ fun LinkMindApp() {
                     }
                 }
                 }
-                val shown = links.filter {
-                    (selectedCategory == "全部" || selectedCategory in it.categories) &&
-                        ("${it.title} ${it.url} ${it.description}".contains(searchText, true))
-                }.sortedByDescending { it.pinned }
+                val shown = results
                 if (shown.isEmpty()) item {
                     ImmersiveRegion(Modifier.fillMaxWidth(), radius = 18) {
                         Column(Modifier.fillMaxWidth().padding(vertical = 20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -672,7 +741,9 @@ fun LinkMindApp() {
                             }
                             ImmersiveText(link.url, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (link.description.isNotBlank() && density != "compact") ImmersiveText(link.description, style = MaterialTheme.typography.bodySmall, maxLines = if (density == "detail") 8 else 2)
-                            val scores = matches(link.title, link.description, link.url, categories)
+                            val scores = remember(link,categories) { matches(link.title, link.description, link.url, categories) }
+                            if(link.labels.isNotEmpty()) ImmersiveText(link.labels.joinToString("  ") { "#$it" },style=MaterialTheme.typography.labelSmall)
+                            if(link.note.isNotBlank() && (link.url in showingScores || density=="detail" || searchText.isNotEmpty())) ImmersiveText(link.note,style=MaterialTheme.typography.bodyMedium)
                             if (density != "compact") TextButton(onClick = { showingScores = if (link.url in showingScores) showingScores - link.url else showingScores + link.url }) {
                                 ImmersiveText(t("匹配依据 · ${scores.size} 类", "Matches · ${scores.size} categories"))
                             }
@@ -711,7 +782,15 @@ fun LinkMindApp() {
             })
         }) { padding ->
             Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                WordMoments(en)
+                if(greet) Greeting(en)
+                key(backupStatus) { WordMoments(en) }
+                FlowSwitch(t("分时问候","Time-based greetings"),greet){greet=it;flow.edit().putBoolean("greet",it).apply()}
+                FlowSwitch(t("分享时极速收藏","Quick save on share"),fast){fast=it;flow.edit().putBoolean("fast",it).apply()}
+                FlowSwitch(t("收藏星光动画","Sparkle on save"),stars){stars=it;flow.edit().putBoolean("stars",it).apply()}
+                FlowSwitch(t("本地自学习分类","Learn from my choices"),learn){learn=it;flow.edit().putBoolean("learn",it).apply()}
+                Text(t("仅从手动分类学习。至少 3 个不同网址、同类占比达到 75% 才推荐。关闭后暂停学习和推荐。","Only manual choices count. Suggestions require 3 distinct pages and at least 75% agreement. Turn off to pause."),style=MaterialTheme.typography.bodySmall)
+                TextButton({reset=true}){Text(t("清空学习记录","Clear learning data")+" · "+links.count { it.trained })}
+                OutlinedButton({scan=true},Modifier.fillMaxWidth()){Text(t("检查重复网址","Check duplicates"))}
                 HorizontalDivider()
                 Text(t("界面布局", "Home layout"), style = MaterialTheme.typography.titleMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -737,7 +816,19 @@ fun LinkMindApp() {
                 }, modifier = Modifier.fillMaxWidth().pressBounce()) { Text(t("语言：简体中文", "Language: English")) }
                 HorizontalDivider()
                 Text(t("数据备份与恢复", "Backup & restore"), style = MaterialTheme.typography.titleMedium)
-                OutlinedButton(onClick = { exportBackup.launch("LinkMind-backup.json") }, modifier = Modifier.fillMaxWidth()) { Text(t("导出备份（JSON）", "Export backup (JSON)")) }
+                Text(t("${links.size} 个网址 · ${categories.size} 个分类","${links.size} links · ${categories.size} categories"))
+                FlowSwitch(t("收藏、分类与学习记录","Links, categories and training"),withLinks){withLinks=it}
+                FlowSwitch(t("外观与壁纸","Appearance and wallpaper"),withTheme){withTheme=it}
+                FlowSwitch(t("星迹与单词进度","Milestones and study progress"),withProgress){withProgress=it}
+                Text(t("上次导出 · ","Last export · ")+dateLabel(last))
+                OutlinedButton(onClick = { exportBackup.launch("LinkMind-${java.time.LocalDate.now()}.json") }, enabled=withLinks||withTheme||withProgress,modifier = Modifier.fillMaxWidth()) { Text(t("导出备份（JSON）", "Export backup (JSON)")) }
+                FlowSwitch(t("每天使用时自动保存本机快照","Daily snapshot while in use"),auto){auto=it;flow.edit().putBoolean("daily",it).apply()}
+                Text(t("快照含收藏、分类和进度。卸载会删除快照，换机前请导出。","Snapshots include links, categories and progress. Export before uninstalling."),style=MaterialTheme.typography.bodySmall)
+                if(local>0)TextButton({scope.launch {
+                    runCatching { withContext(Dispatchers.IO) {JSONObject(File(context.noBackupFilesDir,"daily.json").readText())} }
+                        .onSuccess { withLinks=true;withTheme=false;withProgress=true;pendingBackup=it }
+                        .onFailure {backupStatus=t("快照无法读取","Cannot read snapshot")}
+                }}){Text(t("恢复快照 · ","Restore snapshot · ")+dateLabel(local))}
                 OutlinedButton(onClick = { importBackup.launch(arrayOf("application/json", "text/*", "application/octet-stream")) }, modifier = Modifier.fillMaxWidth()) { Text(t("导入并合并备份", "Import and merge backup")) }
                 Text(t("备份包含私人网址、分类、主题及背景图片，请妥善保管。", "Backups include private URLs, categories, themes and background images. Keep them private."), style = MaterialTheme.typography.bodySmall)
                 if (backupStatus.isNotBlank()) Text(backupStatus, style = MaterialTheme.typography.bodySmall)
@@ -756,7 +847,7 @@ fun LinkMindApp() {
                         easterPrefs.edit().putInt("version_taps", 0).apply()
                         showAnniversary = true
                     }
-                }) { Text("V1.7.3 · Word Moments") }
+                }) { Text("V1.8.0 · Flow") }
                 AnimatedVisibility(versionMessage) {
                     Text(t("这里什么都没有", "There is nothing here."), style = MaterialTheme.typography.bodySmall)
                 }
@@ -767,10 +858,26 @@ fun LinkMindApp() {
         }
         }
         }
+        if(success) Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) { SuccessBurst(en){success=false} }
+        if(!success && badge>=0 && pending.isEmpty() && !showManualDialog) Badge(badge,en){badge=-1}
+        if(reset) AlertDialog(onDismissRequest={reset=false},title={Text(t("清空学习记录？收藏和分类将保留。","Clear learning history? Bookmarks and categories stay."))},confirmButton={TextButton({ updateLinks(links.map { it.copy(trained=false) });reset=false }){ Text(t("清空","Clear")) }},dismissButton={TextButton({reset=false}){Text(t("取消","Cancel"))}})
+        if(scan) DuplicateScan(links,en,{scan=false}) { set -> updateLinks(listOf(combine(set))+links.filterNot { it in set }) }
+        duplicate?.let { incoming ->
+            val old=links.firstOrNull { it.url.linkKey()==incoming.url.linkKey() }
+            if(old!=null) AlertDialog(onDismissRequest={duplicate=null},title={Text(t("已经收藏过","Already saved"))},
+                text={Text(listOf(old.title,old.url,old.categories.joinToString(),java.text.DateFormat.getDateInstance().format(java.util.Date(old.addedAt)),incoming.categories.joinToString()).joinToString("\n"))},
+                confirmButton={TextButton({updateLinks(links.map { if(it==old)combine(listOf(old,incoming)) else it });duplicate=null;success=true}){Text(t("合并分类与备注","Merge categories and notes"))}},
+                dismissButton={TextButton({editingLink=old;editLinkCategories.clear();editLinkCategories.addAll(old.categories.filterNot{it=="未分类"});duplicate=null}){Text(t("查看","View"))};TextButton({duplicate=null}){Text(t("取消","Cancel"))}})
+        }
         pendingBackup?.let { data ->
             AlertDialog(containerColor = scheme.surface.copy(alpha = dialogOpacity), tonalElevation = 0.dp, onDismissRequest = { pendingBackup = null }, title = { Text(t("恢复备份？", "Restore backup?")) },
-                text = { Text(t("将合并网址和分类，不删除现有收藏，并应用备份中的外观。", "Merge links and categories without deleting existing bookmarks, and apply the backed-up appearance.")) },
-                confirmButton = { TextButton(onClick = { pendingBackup = null; restoreBackup(data) }) { Text(t("恢复", "Restore")) } },
+                text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+                    val n=data.getJSONArray("links").length();val m=data.getJSONArray("categories").length()
+                    if(n+m>0)FlowSwitch(t("合并 $n 个网址、$m 个分类","Merge $n links and $m categories"),withLinks){withLinks=it}
+                    if(data.has("appearance"))FlowSwitch(t("应用外观和壁纸","Apply theme and wallpaper"),withTheme){withTheme=it}
+                    if(data.has("high")||data.has("study"))FlowSwitch(t("合并星迹和单词进度","Merge milestones and progress"),withProgress){withProgress=it}
+                } },
+                confirmButton = { TextButton(enabled=withLinks||withTheme||withProgress,onClick = { pendingBackup = null; restoreBackup(data) }) { Text(t("恢复", "Restore")) } },
                 dismissButton = { TextButton(onClick = { pendingBackup = null }) { Text(t("取消", "Cancel")) } })
         }
         if (showAddDialog) AlertDialog(containerColor = scheme.surface.copy(alpha = dialogOpacity), tonalElevation = 0.dp, onDismissRequest = { showAddDialog = false },
@@ -804,16 +911,16 @@ fun LinkMindApp() {
                                 try {
                                     for (candidate in batch) {
                                         val normalized = if (candidate.startsWith("http://") || candidate.startsWith("https://")) candidate else "https://$candidate"
-                                        if (links.any { it.url.equals(normalized, true) }) continue
+                                        if (links.any { it.url.linkKey()==normalized.linkKey() }) continue
                                         status = t("正在导入 $normalized", "Importing $normalized")
                                         val page = runCatching { inspectPage(candidate) }.getOrNull()
                                         val title = page?.second ?: normalized
                                         val desc = page?.third ?: ""
 
                                         val url = page?.first ?: normalized
-                                        if (links.none { it.url.equals(url, true) }) {
+                                        if (links.none { it.url.linkKey()==url.linkKey() }) {
                                             val item = SavedLink(url, title, desc, classify(title, desc, url, categories))
-                                            if (item.categories == listOf("未分类")) missed[url.lowercase()] = item
+                                            if (item.categories == listOf("未分类")) missed[url.linkKey()] = item
                                             else { updateLinks(listOf(item) + links); added++ }
                                         }
                                     }
@@ -828,7 +935,7 @@ fun LinkMindApp() {
                     }
 
                 TextButton(onClick = {
-                    manualUrl = urlText; manualTitle = ""; manualDescription = ""; manualCategories.clear()
+                    manualNote="";manualTags="";manualUrl = urlText; manualTitle = ""; manualDescription = ""; manualCategories.clear()
                     showAddDialog = false; showManualDialog = true
                 }) { Text(t("手动添加", "Add manually")) }
             } }, confirmButton = { TextButton(onClick = { showAddDialog = false }) { Text(t("关闭", "Close")) } })
@@ -961,12 +1068,14 @@ fun LinkMindApp() {
                     "V1.7 · Refinement" to t("精雕细琢：双布局、流畅交互与使用细节", "Refined layouts, transitions and details"),
                     "V1.7.1 · Immersion" to t("沉浸：全局透明度、导航栏融合、局部文字保护、背景构图、网址置顶与完整手册", "Immersive surfaces, adaptive text, wallpaper crop, pinned bookmarks and a full guide"),
                     "V1.7.2 · Word Moments" to t("单词时光：设置页词卡与纪念彩蛋", "Word moments and a hidden commemorative card")
-                ).forEach { (v, description) ->
-                    Text(v, color = readableAccent, style = MaterialTheme.typography.titleMedium)
-                    Text(description, style = MaterialTheme.typography.bodyMedium)
+                    ,"V1.7.3 · Refinement" to t("打磨：按需词库、壁纸性能、未匹配确认与彩蛋修复","Word packs, smoother wallpapers, unmatched link review and anniversary fix"),
+                    "V1.8 · Flow" to t("流转：系统分享、去重、标签与备注、模糊搜索、本地学习、备份中心、星迹和分时问候","Share to save, duplicate review, notes, tags, fuzzy search, local learning, backups, milestones and greetings")
+                ).asReversed().forEach { (v, description) ->
+                    Text("●  "+v, color = readableAccent, style = MaterialTheme.typography.titleMedium)
+                    Row(Modifier.height(IntrinsicSize.Min)) { Box(Modifier.width(2.dp).fillMaxHeight().background(readableAccent)); Text(description,Modifier.padding(start=12.dp),style=MaterialTheme.typography.bodyMedium) }
                     HorizontalDivider()
                 }
-                Text(t("从整理一个链接开始，让信息变得井然有序。", "Start with one link; make information organized."))
+                Origin(en)
             } }, confirmButton = { TextButton(onClick = { showHistory = false }) { Text(t("完成", "Done")) } })
         if (appearance && cropSource == null) AlertDialog(containerColor = scheme.surface.copy(alpha = dialogOpacity), tonalElevation = 0.dp, onDismissRequest = { appearance = false }, title = { Text(t("外观设置", "Appearance")) }, text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1091,12 +1200,12 @@ fun LinkMindApp() {
                 } }, confirmButton = { TextButton(onClick = { menuLink = null }) { Text(t("关闭", "Close")) } })
         }
         if (pending.isNotEmpty() && !showManualDialog) {
-            ReviewUnmatched(pending.first(), pending.size, categories, en, scheme.surface.copy(alpha = dialogOpacity)) { tags, all ->
+            ReviewUnmatched(pending.first(), pending.size, categories, habits, en, scheme.surface.copy(alpha = dialogOpacity)) { tags, all ->
                 val items = if (all) pending else pending.take(1)
                 if (tags != null) {
-                    val existing = links.mapTo(hashSetOf()) { it.url.lowercase() }
-                    val fresh = items.filter { existing.add(it.url.lowercase()) }.map { it.copy(categories = tags) }
-                    updateLinks(fresh + links)
+                    val existing = links.mapTo(hashSetOf()) { it.url.linkKey() }
+                    val fresh = items.filter { existing.add(it.url.linkKey()) }.map { it.copy(categories = tags,trained=learn && tags!=listOf("未分类") && habits.suggest(it.title,it.url,categories).keys.toSet()!=tags.toSet()) }
+                    updateLinks(fresh + links); if(fresh.isNotEmpty() && pending.size==1)success=true
                     status = t("已保存 ${fresh.size} 个网址。", "Saved ${fresh.size} URLs.")
                 }
                 pending = pending.drop(items.size)
@@ -1109,10 +1218,10 @@ fun LinkMindApp() {
                 title = { Text(t("手动添加网址", "Add URL manually")) },
                 text = {
                     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(t("网页无法自动读取。请补充信息，也可以直接保留网址。", "The page could not be read. Add details or keep the URL as is."))
                         OutlinedTextField(manualUrl, { manualUrl = it }, label = { Text(t("网址", "URL")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(manualTitle, { manualTitle = it }, label = { Text(t("网页标题（可选）", "Title (optional)")) }, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(manualDescription, { manualDescription = it }, label = { Text(t("备注 / 网页简介（可选）", "Notes / description (optional)")) }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(manualDescription, { manualDescription = it }, label = { Text(t("网页简介（可选）", "Page description (optional)")) }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                        DetailsFields(en,manualNote,manualTags,{manualNote=it},{manualTags=it})
                         Text(t("可同时选择多个分类", "Select multiple categories"))
                         categories.forEach { c ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1127,11 +1236,11 @@ fun LinkMindApp() {
                         val clean = manualUrl.trim()
                         if (clean.isNotBlank()) {
                             val normalized = if (clean.startsWith("http://") || clean.startsWith("https://")) clean else "https://$clean"
-                            if (links.none { it.url.equals(normalized, true) }) {
-                                updateLinks(listOf(SavedLink(normalized, manualTitle.trim().ifBlank { normalized }, manualDescription.trim(),
-                                    manualCategories.toList().ifEmpty { listOf("未分类") })) + links)
-                                status = t("手动保存成功。", "Saved manually.")
-                            } else status = t("这个网址已经存在。", "This URL already exists.")
+                            val item=SavedLink(normalized,manualTitle.trim().ifBlank { normalized },manualDescription.trim(),manualCategories.toList().ifEmpty { listOf("未分类") },note=manualNote.trim(),labels=manualTags.toTags(),trained=learn && manualCategories.isNotEmpty())
+                            if(links.none { it.url.linkKey()==normalized.linkKey() }) {
+                                updateLinks(listOf(item)+links);success=true
+                                status=t("手动保存成功。","Saved manually.")
+                            } else duplicate=item
                             showManualDialog = false
                         }
                     }) { Text(t("保存", "Save")) }
@@ -1142,6 +1251,8 @@ fun LinkMindApp() {
 
         if (editingLink != null) {
             val target = editingLink!!
+            var note by remember(target) { mutableStateOf(target.note) }
+            var tags by remember(target) { mutableStateOf(target.labels.joinToString(" ")) }
             AlertDialog(
                 containerColor = scheme.surface.copy(alpha = dialogOpacity), tonalElevation = 0.dp,
                 onDismissRequest = { editingLink = null },
@@ -1149,6 +1260,7 @@ fun LinkMindApp() {
                 text = {
                     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(target.title, style = MaterialTheme.typography.titleSmall)
+                        DetailsFields(en,note,tags,{note=it},{tags=it})
                         categories.forEach { c ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Checkbox(c.name in editLinkCategories, { checked ->
@@ -1162,7 +1274,7 @@ fun LinkMindApp() {
                 },
                 confirmButton = {
                     TextButton(onClick = {
-                        updateLinks(links.map { if (it.url == target.url) it.copy(categories = editLinkCategories.toList().ifEmpty { listOf("未分类") }) else it })
+                        updateLinks(links.map { if (it.url == target.url) it.copy(note=note.trim(),labels=tags.toTags(),trained=if(editLinkCategories.toSet()==target.categories.toSet())it.trained else learn && editLinkCategories.isNotEmpty(),categories = editLinkCategories.toList().ifEmpty { listOf("未分类") }) else it })
                         editingLink = null
                     }) { Text(t("保存", "Save")) }
                 },
@@ -1176,15 +1288,17 @@ fun LinkMindApp() {
 
 
 @Composable
-private fun ReviewUnmatched(item: SavedLink, count: Int, categories: List<Category>, en: Boolean,
+private fun ReviewUnmatched(item: SavedLink, count: Int, categories: List<Category>, habits: Habits, en: Boolean,
                             surface: Color, finish: (List<String>?, Boolean) -> Unit) {
     fun t(zh: String, english: String) = if (en) english else zh
-    val selected = remember(item.url) { mutableStateListOf<String>() }
+    val recommendations=remember(item,habits,categories){habits.suggest(item.title,item.url,categories)}
+    val selected = remember(item.url) { mutableStateListOf<String>().apply { addAll((item.categories+recommendations.keys).distinct().filterNot { it=="未分类" }) } }
     val uncategorized = listOf("未分类")
     AlertDialog(onDismissRequest = {}, containerColor = surface, tonalElevation = 0.dp,
-        title = { Text(t("未匹配到分类，手动分类吗？", "No match. Choose categories?")) },
+        title = { Text(if(recommendations.isEmpty())t("未匹配到分类，手动分类吗？", "No match. Choose categories?") else t("请确认推荐分类","Review suggestions")) },
         text = { key(item.url) {
             Column(Modifier.verticalScroll(rememberScrollState())) {
+                if(recommendations.isNotEmpty())Text(t("根据你的习惯 · ","From your choices · ")+recommendations.entries.joinToString { "${it.key} (${it.value})" })
                 if (count > 1) Text(t("还有 $count 个待处理", "$count left to review"))
                 Text(item.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (item.title != item.url) Text(item.url, style = MaterialTheme.typography.bodySmall, maxLines = 2)
