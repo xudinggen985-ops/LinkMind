@@ -233,49 +233,32 @@ private fun Modifier.pressBounce(): Modifier {
 private fun readableOn(color: Color): Color =
     if (color.luminance() > 0.179f) Color.Black else Color.White
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun LinkMindApp(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap?) {
+    val context=LocalContext.current
+    val home=remember(context) {HomeState(context,initial)}
+    home.HomeScreen(initial,preview)
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
+@Composable
+private fun HomeState.HomeScreen(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap?) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var links by remember { mutableStateOf(initial.first) }
-    var categories by remember { mutableStateOf(initial.second) }
-    var language by remember { mutableStateOf(context.getSharedPreferences("linkmind", 0).getString("language", "zh") ?: "zh") }
     val en = language == "en"
     fun t(zh: String, english: String) = if (en) english else zh
 
-    val flow = remember { context.flowPrefs() }
-    var glass by remember {mutableStateOf(runCatching{glassFrom(JSONObject(flow.getString("liquid","{}")!!))}.getOrDefault(Glass()))}
     LaunchedEffect(glass) {flow.edit().putString("liquid",glass.json().toString()).apply()}
     val low=remember { (context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).isLowRamDevice }
     val render=remember(glass,low){
         if(glass.quality==0)glass.copy(quality=if(low)3 else 2) else glass
     }
     var hub by rememberSaveable {mutableStateOf(false)}
-    var manager by remember { mutableIntStateOf(-1) }
     var page by rememberSaveable {mutableIntStateOf(0)}
-    var chooseBackup by remember {mutableStateOf(false)}
-    var training by remember {mutableStateOf(true)}
-    var study by remember {mutableStateOf(true)}
-    var wordsVisible by remember {mutableStateOf(flow.getBoolean("wordCard",true))}
-    var celebrate by remember {mutableStateOf(flow.getBoolean("celebrate",true))}
-    var dots by remember {mutableStateOf(flow.getBoolean("dots",true))}
-    var compactDots by remember {mutableStateOf(flow.getBoolean("compactDots",true))}
-    var detailsLink by remember {mutableStateOf<SavedLink?>(null)}
     val health=siteChecks()
     val scroll=rememberLazyListState()
     val expandedFab by remember {derivedStateOf { !scroll.canScrollBackward || !scroll.lastScrolledForward }}
     LaunchedEffect(Unit){withContext(Dispatchers.IO){scheduleHealth(context)}}
-    var learn by remember { mutableStateOf(flow.getBoolean("learn",true)) }
-    var fast by remember { mutableStateOf(flow.getBoolean("fast",false)) }
-    var stars by remember { mutableStateOf(flow.getBoolean("stars",true)) }
-    var greet by remember { mutableStateOf(flow.getBoolean("greet",true)) }
-    var success by remember { mutableStateOf(false) }
-    var badge by remember { mutableIntStateOf(-1) }
-    var high by remember { mutableIntStateOf(flow.getInt("high",links.size)) }
-    var duplicate by remember { mutableStateOf<SavedLink?>(null) }
-    var scan by remember { mutableStateOf(false) }
-    var reset by remember { mutableStateOf(false) }
     val habits by remember(links,learn) { val snapshot=if(learn)links else emptyList();lazy { Habits(snapshot) } }
     val storePrefs = remember { context.getSharedPreferences("linkmind",0) }
     val saving=remember {java.util.concurrent.atomic.AtomicBoolean(false)}
@@ -287,28 +270,11 @@ fun LinkMindApp(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap
         storePrefs.registerOnSharedPreferenceChangeListener(listener)
         onDispose { storePrefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
-    var urlText by remember { mutableStateOf("") }
-    var categoryName by remember { mutableStateOf("") }
-    var categorySymbol by remember { mutableStateOf("") }
-    var categoryColor by remember { mutableStateOf("") }
-    var showAddDialog by remember { mutableStateOf(false) }
-    var showHistory by remember { mutableStateOf(false) }
-    var showAnniversary by remember { mutableStateOf(false) }
-    var versionMessage by remember { mutableStateOf(false) }
-    val easterPrefs = remember { context.getSharedPreferences("linkmind_easter", 0) }
-    var versionTaps by remember { mutableIntStateOf(easterPrefs.getInt("version_taps", 0)) }
-    var menuLink by remember { mutableStateOf<SavedLink?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val haptic = LocalHapticFeedback.current
     val keywordRows = remember { mutableStateListOf("" to 0) }
-    var editingOriginalName by remember { mutableStateOf<String?>(null) }
-    var searchText by remember { mutableStateOf("") }
     val focusSearch=remember {FocusRequester()}
-    var showAllTags by remember {mutableStateOf(false)}
     val collapsed by remember {derivedStateOf {scroll.firstVisibleItemIndex>=3}}
-    var searchActive by remember { mutableStateOf(false) }
-    var recentTerms by remember { mutableStateOf(emptyList<String>()) }
-    var recentVisits by remember { mutableStateOf(emptyList<String>()) }
     fun visit(link:SavedLink) {
         if(link.url.startsWith("https://",true)||link.url.startsWith("http://",true)) {
             runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,Uri.parse(link.url))) }.onSuccess {
@@ -318,23 +284,9 @@ fun LinkMindApp(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap
             }
         }
     }
-    var selectedCategory by remember { mutableStateOf("全部") }
-    var status by remember { mutableStateOf("添加网址，LinkMind 会尝试读取网页信息并自动分类。") }
-    var busy by remember { mutableStateOf(false) }
-    var showCategoryEditor by remember { mutableStateOf(false) }
-    var manualUrl by remember { mutableStateOf("") }
-    var manualTitle by remember { mutableStateOf("") }
-    var manualDescription by remember { mutableStateOf("") }
     val manualCategories = remember { mutableStateListOf<String>() }
-    var showManualDialog by remember { mutableStateOf(false) }
-    var batchText by remember { mutableStateOf("") }
-    var showBatchInput by remember { mutableStateOf(false) }
-    var importStatus by remember { mutableStateOf("") }
-    var editingLink by remember { mutableStateOf<SavedLink?>(null) }
     val editLinkCategories = remember { mutableStateListOf<String>() }
 
-    var manualNote by remember { mutableStateOf("") }
-    var manualTags by remember { mutableStateOf("") }
     fun updateLinks(newLinks: List<SavedLink>) {
         links = newLinks
         saving.set(true)
@@ -344,7 +296,6 @@ fun LinkMindApp(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap
         categories = newCategories
         saveCategories(context, newCategories)
     }
-    var pending by remember { mutableStateOf(emptyList<SavedLink>()) }
     fun review(items: List<SavedLink>) {
         pending = (pending + items).distinctBy { it.url.linkKey() }
     }
@@ -411,45 +362,10 @@ fun LinkMindApp(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap
         }
     }
 
-    val prefs = remember { context.getSharedPreferences("appearance", 0) }
-    var mode by remember { mutableStateOf(prefs.getString("mode", "system") ?: "system") }
-    var imageMode by remember { mutableStateOf(prefs.getString("imageMode", "full") ?: "full") }
-    var hex by remember { mutableStateOf(prefs.getString("hex", "#4263EB") ?: "#4263EB") }
-    var opacity by remember { mutableFloatStateOf(prefs.getFloat("opacity", .35f)) }
-    var blur by remember { mutableFloatStateOf(prefs.getFloat("blur", 0f)) }
-    var appearance by remember { mutableStateOf(false) }
-    var showSettings by remember { mutableStateOf(false) }
-    var instructions by remember { mutableStateOf(false) }
-    var autoContrast by remember { mutableStateOf(prefs.getBoolean("autoContrast", true)) }
-    var scrim by remember { mutableFloatStateOf(prefs.getFloat("scrim", 0.15f)) }
-    var dialogOpacity by remember { mutableFloatStateOf(prefs.getFloat("dialogOpacity", 0.96f)) }
-    var protection by remember { mutableStateOf(prefs.getString("protection", "both") ?: "both") }
-    var outlineStrength by remember { mutableFloatStateOf(prefs.getFloat("outlineStrength", .75f)) }
-    var localShade by remember { mutableFloatStateOf(prefs.getFloat("localShade", .28f)) }
-    var rootSize by remember { mutableStateOf(IntSize.Zero) }
     val config = LocalConfiguration.current
     val fullRatio = if (rootSize.height > 0) rootSize.width.toFloat() / rootSize.height else config.screenWidthDp.toFloat() / config.screenHeightDp.coerceAtLeast(1)
     val coverRatio = (config.screenWidthDp - 32).coerceAtLeast(80).toFloat() / 180f
     val cropRatio = if (imageMode == "cover") coverRatio else fullRatio
-    var cropSource by remember { mutableStateOf<Bitmap?>(null) }
-    var cropNew by remember { mutableStateOf(false) }
-    var cropSpec by remember { mutableStateOf(CropSpec(prefs.getFloat("cropZoom", 1f), prefs.getFloat("cropX", .5f), prefs.getFloat("cropY", .5f), prefs.getInt("cropRotation", 0))) }
-    var textMode by remember { mutableStateOf(prefs.getString("textMode", "auto") ?: "auto") }
-    var layout by remember { mutableStateOf(prefs.getString("layout", "A") ?: "A") }
-    var density by remember { mutableStateOf(prefs.getString("density", "standard") ?: "standard") }
-    var haptics by remember { mutableStateOf(prefs.getBoolean("haptics", true)) }
-    var favicons by remember { mutableStateOf(prefs.getBoolean("favicons", true)) }
-    var presets by remember { mutableStateOf(prefs.getString("presets", "{}") ?: "{}") }
-    var presetName by remember { mutableStateOf("") }
-    var backupStatus by remember { mutableStateOf("") }
-    var withLinks by remember { mutableStateOf(true) }
-    var withTheme by remember { mutableStateOf(true) }
-    var withProgress by remember { mutableStateOf(true) }
-    var auto by remember { mutableStateOf(flow.getBoolean("daily",false)) }
-    var last by remember { mutableLongStateOf(flow.getLong("last",0L)) }
-    var local by remember { mutableLongStateOf(flow.getLong("local",0L)) }
-    var mergePolicy by remember {mutableIntStateOf(0)}
-    var pendingBackup by remember { mutableStateOf<JSONObject?>(null) }
     fun feedback() { if (haptics) haptic.performHapticFeedback(HapticFeedbackType.LongPress) }
     fun removeLink(link: SavedLink) {
         context.stash(listOf(link))
@@ -464,7 +380,6 @@ fun LinkMindApp(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap
             }
         }
     }
-    var showingScores by remember { mutableStateOf(setOf<String>()) }
     BackHandler(showSettings) { if (showHistory) showHistory = false else if (appearance) appearance = false else if(page!=0)page=0 else showSettings = false }
     LaunchedEffect(status,busy){if(!busy && status.isNotEmpty()){kotlinx.coroutines.delay(2000);status=""}}
     LaunchedEffect(importStatus){if(importStatus.isNotBlank()){kotlinx.coroutines.delay(3000);importStatus=""}}
@@ -479,8 +394,6 @@ fun LinkMindApp(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap
     }
     val imageFile = remember { File(context.filesDir, "background.jpg") }
     val originalFile = remember { File(context.filesDir, "background-original.jpg") }
-    var bitmap by remember { mutableStateOf<ImageBitmap?>(null) }
-    var initialWall by remember {mutableStateOf(true)}
     val wallpaper=bitmap ?: preview.takeIf {initialWall}
     LaunchedEffect(wallpaper){if(wallpaper!=null)android.util.Log.i("LinkMind","Wallpaper ready at "+android.os.SystemClock.elapsedRealtime())}
     LaunchedEffect(imageFile.path) {
