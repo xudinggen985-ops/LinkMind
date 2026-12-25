@@ -415,7 +415,16 @@ fun LinkMindApp() {
                         inSampleSize = sample
                         inPreferredConfig = Bitmap.Config.ARGB_8888
                     }
-                    BitmapFactory.decodeFile(imageFile.path, options)?.asImageBitmap()
+                    val decoded = BitmapFactory.decodeFile(imageFile.path, options)
+                    if (decoded != null && !previewFile.isFile) {
+                        val previewScale = 512f / maxOf(decoded.width, decoded.height).coerceAtLeast(1)
+                        val preview = android.graphics.Bitmap.createScaledBitmap(decoded,
+                            (decoded.width * previewScale).toInt().coerceAtLeast(1),
+                            (decoded.height * previewScale).toInt().coerceAtLeast(1), true)
+                        runCatching { previewFile.outputStream().use { preview.compress(Bitmap.CompressFormat.JPEG, 78, it) } }
+                        if (preview !== decoded) preview.recycle()
+                    }
+                    decoded?.asImageBitmap()
                 }
             }
             if (loaded != null) bitmap = loaded
