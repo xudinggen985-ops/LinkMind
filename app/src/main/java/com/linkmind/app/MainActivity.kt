@@ -604,12 +604,13 @@ private fun HomeState.HomeScreen(initial:Pair<List<SavedLink>,List<Category>>,pr
     }
     val topBackground = samples?.sample(androidx.compose.ui.geometry.Offset.Zero, IntSize(rootSize.width, (rootSize.height * .08f).toInt()), rootSize, overlay)
     val statusInk = if (!showSettings && topBackground != null) immersion.ink(topBackground, scheme.onBackground) else scheme.onBackground
+    val galaxyVisible=hub
     val activity = context as? androidx.activity.ComponentActivity
     SideEffect {
         activity?.window?.let { window ->
             WindowCompat.getInsetsController(window, window.decorView).apply {
-                isAppearanceLightStatusBars = !hub && (statusInk == Color.Black || (statusInk != Color.White && statusInk.luminance() < .5f))
-                isAppearanceLightNavigationBars = !dark && !hub
+                isAppearanceLightStatusBars = !galaxyVisible && (statusInk == Color.Black || (statusInk != Color.White && statusInk.luminance() < .5f))
+                isAppearanceLightNavigationBars = !dark && !galaxyVisible
             }
         }
     }
@@ -625,11 +626,7 @@ private fun HomeState.HomeScreen(initial:Pair<List<SavedLink>,List<Category>>,pr
     MaterialTheme(colorScheme = scheme) {
         CompositionLocalProvider(LocalContentColor provides scheme.onBackground, LocalImmersion provides immersion,LocalGlass provides render,LocalFrost provides if(render.quality==1)frost else null) {
         Box(Modifier.fillMaxSize().onSizeChanged { rootSize = it }.background(MaterialTheme.colorScheme.background)) {
-        if(source!=null) {
-            Image(source,null,Modifier.fillMaxSize().then(if(blur>0)Modifier.blur(blur.dp)else Modifier),contentScale=ContentScale.Crop)
-            if(frost!=null && render.quality==2)Image(frost,null,Modifier.fillMaxSize(),alpha=glass.frost*.40f,contentScale=ContentScale.Crop)
-            Box(Modifier.fillMaxSize().background(overlay))
-        }
+        if(source!=null)WallpaperPlane(source,frost,overlay,blur)
         AnimatedContent(targetState = showSettings, label = "navigation", transitionSpec = {
             val direction = if (targetState) 1 else -1
             (slideInHorizontally(tween(glass.ms(260))) { it * direction / 3 } + fadeIn(tween(glass.ms(220)))) togetherWith
@@ -637,7 +634,7 @@ private fun HomeState.HomeScreen(initial:Pair<List<SavedLink>,List<Category>>,pr
         }) { inSettings ->
         if (!inSettings) Scaffold(containerColor = Color.Transparent, snackbarHost = { SnackbarHost(snackbar) },
             floatingActionButton = {
-                if (!showAddDialog && (layout == "A" || (collapsed && glass.dynamic))) ImmersiveRegion(tint = accent.copy(alpha = opacity), radius = 16) {
+                if (!showAddDialog && (layout == "A" || (collapsed && glass.dynamic))) ImmersiveRegion(tint = accent.copy(alpha = opacity.coerceAtLeast(.93f)), radius = 22) {
                     TextButton(onClick = { feedback(); showAddDialog = true }, modifier = Modifier.padding(7.dp).pressBounce()) {
                         Icon(Icons.Default.Add, t("添加网址","Add URL")); androidx.compose.animation.AnimatedVisibility(glass.fab==1 || (glass.fab==0 && expandedFab)){ImmersiveText(t(" 添加网址", " Add URL"))}
                     }

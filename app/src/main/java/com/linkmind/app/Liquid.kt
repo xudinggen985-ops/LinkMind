@@ -190,3 +190,37 @@ val LocalFrost=staticCompositionLocalOf<ImageBitmap?> {null}
         }
     }
 }
+
+// Flatten the static wallpaper, frost and scrim once. The scroller never has
+// to blend three full-screen layers. Keep the unmodified source for the editor.
+@Composable fun WallpaperPlane(source:ImageBitmap,frost:ImageBitmap?,overlay:Color,blur:Float) {
+    val g=LocalGlass.current
+    val enable=frost!=null && g.quality==2
+    val opacity=(g.frost*40).roundToInt()
+    val color=overlay.toArgb()
+    val screen=LocalConfiguration.current
+    val width=with(LocalDensity.current){screen.screenWidthDp.dp.roundToPx()}
+    val height=with(LocalDensity.current){screen.screenHeightDp.dp.roundToPx()}
+    val fitted by produceState<Pair<ImageBitmap,ImageBitmap>?>(null,source,frost,opacity,color,width,height,enable){
+        if(!enable || frost==null){value=null;return@produceState}
+        delay(100)
+        value=withContext(Dispatchers.Default) {
+            val ratio=minOf(1f,max(width.toFloat()/source.width,height.toFloat()/source.height))
+            val w=(source.width*ratio).roundToInt().coerceAtLeast(1)
+            val h=(source.height*ratio).roundToInt().coerceAtLeast(1)
+            val target=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
+            val rect=android.graphics.Rect(0,0,w,h)
+            val brush=android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
+            val canvas=android.graphics.Canvas(target)
+            canvas.drawBitmap(source.asAndroidBitmap(),null,rect,brush)
+            brush.alpha=opacity*255/100
+            canvas.drawBitmap(frost.asAndroidBitmap(),null,rect,brush)
+            canvas.drawColor(color)
+            target.prepareToDraw()
+            source to target.asImageBitmap()
+        }
+    }
+    val composed=fitted?.takeIf{it.first===source && enable}?.second
+    Image(composed?:source,null,Modifier.fillMaxSize().then(if(blur>0)Modifier.blur(blur.dp) else Modifier),contentScale=androidx.compose.ui.layout.ContentScale.Crop)
+    if(composed==null)Box(Modifier.fillMaxSize().background(overlay))
+}

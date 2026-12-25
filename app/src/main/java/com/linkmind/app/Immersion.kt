@@ -15,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -126,10 +127,12 @@ fun ImmersiveRegion(
         // A single cached layer below the list supplies diffusion. No per-row
         // wallpaper pass, animated brush or nested MaterialTheme on this path.
         val fill=shade.compositeOver(tint)
-        val edge=if(!decorated || g.quality==3)Modifier else Modifier.border(
-            .75.dp,Color.White.copy(alpha=.42f*g.rim),shape)
+        val edge=if(!decorated || g.quality==3)Modifier else Modifier.drawBehind {
+            val r=corner.dp.toPx()
+            drawRoundRect(Color.White.copy(alpha=.42f*g.rim),cornerRadius=androidx.compose.ui.geometry.CornerRadius(r,r),style=androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+        }
         val outline=if(tint.alpha<.5f && active && protect && style.strength>0 && (style.protection=="outline" || style.protection=="both"))counter else Color.Unspecified
-        Box(modifier.then(track).background(fill,shape).then(edge)){
+        Box(modifier.then(track).then(edge).background(fill,shape)){
             CompositionLocalProvider(LocalContentColor provides foreground,LocalInk provides foreground,LocalShadowInk provides outline){
                 content()
             }
