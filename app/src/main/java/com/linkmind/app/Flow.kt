@@ -52,7 +52,7 @@ private val tokens = Regex("[a-z]{4,}|[一-鿿]{2,}")
 private fun features(title:String,url:String):Set<String> {
     val keys = mutableSetOf<String>()
     val site = url.hostName()
-    if(site.isNotEmpty()) keys.add(site)
+    if(site.isNotEmpty()) keys.add("host:"+site.removePrefix("www."))
     if(title.startsWith("http",true)) return keys
     tokens.findAll(title.lowercase().take(160)).take(18).forEach {
         val word=it.value
@@ -75,11 +75,16 @@ class Habits(links:List<SavedLink>) {
     }
     fun suggest(title:String,url:String,cats:List<Category>):Map<String,String> {
         val result=linkedMapOf<String,String>()
-        for (k in features(title,url)) {
-            val total=totals[k]?:continue
-            for ((cat,n) in counts[k].orEmpty()) if(n>=3 && n*4>=total*3 && cats.any { it.name==cat })
-                result.putIfAbsent(cat,"$k · $n/$total")
-        }
+        val eligible = cats.mapTo(hashSetOf()) { it.name }
+        data class Evidence(val category: String, val key: String, val n: Int, val total: Int)
+        val evidence = features(title,url).flatMap { k ->
+            val total = totals[k] ?: return@flatMap emptyList()
+            counts[k].orEmpty().mapNotNull { (cat,n) ->
+                if(n>=3 && n*4>=total*3 && cat in eligible && cat!="未分类") Evidence(cat,k,n,total) else null
+            }
+        }.sortedWith(compareByDescending<Evidence> { it.key.startsWith("host:") }
+            .thenByDescending { it.n.toDouble()/it.total }.thenByDescending { it.n }.thenBy { it.category })
+        for (e in evidence) result.putIfAbsent(e.category,"${e.key.removePrefix("host:")} · ${e.n}/${e.total}")
         return result
     }
 }
@@ -201,7 +206,7 @@ class ShareActivity:ComponentActivity() {
         val page=runCatching { inspectPage(url) }.getOrNull()
         failed=page==null
         title=page?.second?:duplicate?.title?:url;desc=page?.third.orEmpty()
-        if(prefs.getBoolean("learn",true)) learned=Habits(links).suggest(title,url,cats)
+        if(prefs.getBoolean("learn",true)) learned=withContext(Dispatchers.Default) { Habits(links).suggest(title,url,cats) }
         val rules=matches(title,desc,url,cats).map { it.name }
         choices.addAll((rules+learned.keys+duplicate?.categories.orEmpty()).distinct().filterNot { it=="未分类" })
         busy=false
@@ -382,3 +387,4 @@ fun writeLocal(ctx:Context,links:List<SavedLink>,cats:List<Category>,high:Int) {
     tmp.writeBytes(content)
     check(tmp.renameTo(file))
 }
+

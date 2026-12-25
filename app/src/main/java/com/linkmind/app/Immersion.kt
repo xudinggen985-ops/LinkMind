@@ -92,7 +92,7 @@ fun ImmersiveRegion(
     val track = if (!tracking) Modifier else remember(style, tint, ink) {
         var last = IntOffset(Int.MIN_VALUE, Int.MIN_VALUE)
         var bounds = IntSize.Zero
-        val step = max(1, style.root.height / 60)
+        val step = max(1, style.root.height / 30)
         Modifier.onGloballyPositioned { coordinates ->
             val pos = coordinates.positionInRoot()
             val cell = IntOffset((pos.x / step).toInt(), (pos.y / step).toInt())
@@ -111,7 +111,7 @@ fun ImmersiveRegion(
         counter.copy(alpha = (style.localShade * (1f - tint.alpha)).coerceIn(0f, 1f))
     } else Color.Transparent
     val themed = base.copy(onSurface = foreground, onSurfaceVariant = foreground, onBackground = foreground,
-        primary = foreground, onPrimary = counter, onSecondaryContainer = foreground,
+        primary = if (active) foreground else base.primary, onPrimary = if (active) counter else base.onPrimary, onSecondaryContainer = foreground,
         outline = foreground.copy(alpha = .60f), outlineVariant = foreground.copy(alpha = .3f))
     val shadowEnabled = active && protect && style.protection in listOf("outline", "both") && style.strength > 0f
     val shape = RoundedCornerShape(radius.dp)
@@ -287,4 +287,19 @@ fun HelpPage(en:Boolean) {
     val shown=chapters.filter { (a,b)->query.trim().split(" ").all { (a+" "+b).contains(it,true) } }
     if(shown.isEmpty())Text(t("没有找到，试试更短的关键词。","No results. Try a shorter term."))
     shown.forEach { (title,body)->key(title,query.isBlank()){ Group(title,query.isNotBlank()){Text(body)} } }
+}
+
+
+/** One weakly held, already-decoded wallpaper for warm Activity recreation. */
+object WallpaperMemory {
+    private var key: String? = null
+    private var image: java.lang.ref.WeakReference<ImageBitmap>? = null
+    private fun fingerprint(file: java.io.File) = "${file.absolutePath}:${file.lastModified()}:${file.length()}"
+    @Synchronized fun get(file: java.io.File): ImageBitmap? =
+        if (file.isFile && key == fingerprint(file)) image?.get() else null
+    @Synchronized fun put(file: java.io.File, value: ImageBitmap) {
+        key = fingerprint(file)
+        image = java.lang.ref.WeakReference(value)
+    }
+    @Synchronized fun clear() { key = null; image = null }
 }

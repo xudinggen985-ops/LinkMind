@@ -8,10 +8,15 @@ import java.net.*
 import java.time.LocalDate
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import okhttp3.*
 
 const val DAY_MS=86400000L
 private const val JOB_ID=1901
+private val batchLock = Mutex()
 enum class SiteState(val zh:String,val en:String) {
     UNKNOWN("尚未检测","Not checked"),OK("正常响应","Responding"),REDIRECT("网址跳转","Redirect"),
     LIMITED("访问受限","Restricted"),RETRY("待复查","Review pending"),MISSING("疑似失效","Possibly gone"),
@@ -77,7 +82,7 @@ class HealthService:JobService(){
     @Volatile private var request:Call?=null
     override fun onStartJob(params:JobParameters):Boolean {
         task=CoroutineScope(Dispatchers.Main).launch {
-            try { withContext(Dispatchers.IO){ runBatch() } }
+            try { withContext(Dispatchers.IO){ batchLock.withLock { runBatch() } } }
             catch(e:CancellationException){throw e}
             catch(_:Exception){ /* Leave saved data untouched on an unreadable list. */ }
             if(isActive)jobFinished(params,false)
@@ -114,15 +119,7 @@ class HealthService:JobService(){
             val old=decodeCheck(cache.getString(url,null))
             if(old.due(now,interval))url to old else null
         }.sortedBy { it.second.time }.take(50)
-        val client=OkHttpClient.Builder().proxy(Proxy.NO_PROXY).followRedirects(false).followSslRedirects(false)
-            .retryOnConnectionFailure(false).callTimeout(6,TimeUnit.SECONDS)
-            .dns(object:Dns{
-                override fun lookup(hostname:String):List<InetAddress> {
-                    val ips=Dns.SYSTEM.lookup(hostname).filter(::publicAddress)
-                    if(ips.isEmpty()) throw UnknownHostException()
-                    return ips
-                }
-            }).build()
+        val client=healthClient()
         val limited=mutableSetOf<String>()
         try {
             for((url,old) in due){
@@ -142,5 +139,53 @@ class HealthService:JobService(){
                 delay(300)
             }
         } finally {editor.apply();client.connectionPool.evictAll()}
+    }
+}
+
+
+private fun healthClient() = OkHttpClient.Builder().proxy(Proxy.NO_PROXY).followRedirects(false).followSslRedirects(false)
+            .retryOnConnectionFailure(false).callTimeout(6,TimeUnit.SECONDS)
+            .dns(object:Dns{
+                override fun lookup(hostname:String):List<InetAddress> {
+                    val ips=Dns.SYSTEM.lookup(hostname).filter(::publicAddress)
+                    if(ips.isEmpty()) throw UnknownHostException()
+                    return ips
+                }
+            }).build()
+    
+/** A small foreground batch, with the same URL and DNS safeguards as scheduled checks. */
+suspend fun runForegroundChecks(context:Context, urls:List<String>) = withContext(Dispatchers.IO) {
+    val settings=context.flowPrefs()
+    if (!settings.getBoolean("check",true) || !settings.getBoolean("foregroundCheck",true)) return@withContext
+    val connectivity=context.getSystemService(ConnectivityManager::class.java) ?: return@withContext
+    fun networkAllowed():Boolean {
+        val caps=connectivity.getNetworkCapabilities(connectivity.activeNetwork) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
+            (!settings.getBoolean("unmetered",true) || caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED))
+    }
+    if(!networkAllowed()) return@withContext
+    batchLock.withLock {
+        val cache=context.healthPrefs()
+        val now=System.currentTimeMillis()
+        val due=urls.distinct().mapNotNull { url ->
+            val previous=decodeCheck(cache.getString(url,null))
+            if(previous.due(now,settings.getInt("interval",7))) url to previous else null
+        }.sortedBy { it.second.time }.take(20)
+        val client=healthClient()
+        val limited=mutableSetOf<String>()
+        try {
+            for((url,previous) in due) {
+                currentCoroutineContext().ensureActive()
+                if(!settings.getBoolean("check",true) || !settings.getBoolean("foregroundCheck",true) || !networkAllowed()) break
+                if(url.hostName() in limited) continue
+                val http=if(!allowedCheck(url)) -1 else try {
+                    client.newCall(Request.Builder().url(url).head().build()).execute().use { it.code }
+                } catch(e:CancellationException) { throw e } catch(_:Exception) { 0 }
+                currentCoroutineContext().ensureActive()
+                if(http==429) limited.add(url.hostName())
+                cache.edit().putString(url,previous.result(http,System.currentTimeMillis(),LocalDate.now().toEpochDay()).encode()).apply()
+                delay(350)
+            }
+        } finally { client.connectionPool.evictAll() }
     }
 }

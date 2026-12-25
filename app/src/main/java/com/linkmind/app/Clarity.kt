@@ -13,6 +13,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import android.content.SharedPreferences
 import kotlinx.coroutines.*
 
@@ -20,7 +22,7 @@ val headings=listOf("设置","使用说明与帮助","外观与布局","收藏�
 val headingsEn=listOf("Settings","Help & guide","Appearance","Saving & categories","Link health","Interaction","Word moments","Backups","Language","About LinkMind")
 @Composable fun SettingsIndex(en:Boolean,go:(Int)->Unit){
     val icons=listOf(Icons.Default.HelpOutline,Icons.Default.Palette,Icons.Default.Bookmarks,Icons.Default.Language,Icons.Default.AutoAwesome,Icons.Default.School,Icons.Default.Backup,Icons.Default.Translate,Icons.Default.Info)
-    val notes=if(en)listOf("Quick start, search, FAQ","Layout, cards, wallpaper and colors","Sharing, keywords and learning","Automatic checks and duplicates","Animation, haptics and greetings","Vocabulary, progress and cache","Export, restore and local snapshots","English","V1.9 · Clarity") else listOf("快速入门、功能说明、常见问题","布局、卡片、壁纸与配色","分享、关键词与自学习","自动检测与重复网址","动画、触觉反馈与问候","词库、学习进度与缓存","导出、恢复与本机快照","简体中文","V1.9 · Clarity")
+    val notes=if(en)listOf("Quick start, search, FAQ","Layout, cards, wallpaper and colors","Sharing, keywords and learning","Automatic checks and duplicates","Animation, haptics and greetings","Vocabulary, progress and cache","Export, restore and local snapshots","English","V2.0.0") else listOf("快速入门、功能说明、常见问题","布局、卡片、壁纸与配色","分享、关键词与自学习","自动检测与重复网址","动画、触觉反馈与问候","词库、学习进度与缓存","导出、恢复与本机快照","简体中文","V2.0.0")
     listOf(1..1,2..6,7..9).forEach { group->
         Surface(shape=RoundedCornerShape(20.dp),color=if(group.first==1) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer) {
             Column { group.forEach { n->
@@ -81,8 +83,8 @@ fun reasonText(s:String,en:Boolean)=if(en)s else s.replace("Title","标题").rep
         if(online)WebsiteIcon(link.url) else Surface(Modifier.size(32.dp),shape=RoundedCornerShape(9.dp),color=MaterialTheme.colorScheme.secondaryContainer){
             Box(contentAlignment=Alignment.Center){Text(link.title.take(1).uppercase().ifEmpty {"·"})}
         }
-        val dot=when(state){ SiteState.LIMITED->Color(0xffeab308);SiteState.MISSING->Color(0xffdc2626);SiteState.RETRY->Color(0xfff97316);else->null }
-        if(showDot && dot!=null)Box(Modifier.size(10.dp).background(dot,CircleShape).border(1.dp,Color.White,CircleShape))
+        val dot=when(state){ SiteState.OK->Color(0xff22a06b);SiteState.REDIRECT->Color(0xff3b82f6); SiteState.LIMITED->Color(0xffeab308);SiteState.MISSING->Color(0xffdc2626);SiteState.RETRY->Color(0xfff97316);else->null }
+        if(showDot && dot!=null)Box(Modifier.size(11.dp).background(dot,CircleShape).border(1.dp,Color.White,CircleShape).semantics { contentDescription=if(en) state.en else state.zh })
     }
 }
 @Composable fun HealthPage(en:Boolean,links:List<SavedLink>,checks:Map<String,Check>,dots:Boolean,compact:Boolean,setDots:(Boolean)->Unit,setCompact:(Boolean)->Unit,open:(SavedLink)->Unit){
@@ -93,6 +95,9 @@ fun reasonText(s:String,en:Boolean)=if(en)s else s.replace("Title","标题").rep
     var charge by remember {mutableStateOf(p.getBoolean("charge",true))}
     var wifi by remember {mutableStateOf(p.getBoolean("unmetered",true))}
     var period by remember {mutableIntStateOf(p.getInt("interval",7))}
+    var foreground by remember {mutableStateOf(p.getBoolean("foregroundCheck",true))}
+    var refresh by remember { mutableStateOf(false) }
+    val scope=rememberCoroutineScope()
     var scheduled by remember {mutableStateOf(scheduleHealth(ctx))}
     fun set(k:String,v:Boolean){p.edit().putBoolean(k,v).apply();scheduled=scheduleHealth(ctx,true)}
     Group(t("自动检测","Automatic checks"),true,t("系统在设备空闲时分批向已收藏的公开 HTTPS 网址发送 HEAD 请求，网站可看到访问。跳过部分敏感链接。不开启跳转、不发送浏览器登录信息。","When idle, Android sends HEAD requests to saved public HTTPS pages. Sites see the requests. Some sensitive links are skipped. No redirects or browser cookies.")){
@@ -101,13 +106,20 @@ fun reasonText(s:String,en:Boolean)=if(en)s else s.replace("Title","标题").rep
         if(!scheduled)Text(t("系统未接受任务，请重新开启。","Schedule unavailable. Toggle to retry."))
         if(active){
             FlowSwitch(t("仅限非计费网络","Unmetered network only"),wifi){wifi=it;set("unmetered",it)}
-            FlowSwitch(t("仅充电时","Only while charging"),charge){charge=it;set("charge",it)}
+            FlowSwitch(t("后台仅充电时","Background: only while charging"),charge){charge=it;set("charge",it)}
+            FlowSwitch(t("使用时自动检测","Check while in use"),foreground){foreground=it;set("foregroundCheck",it)}
+            if(foreground) OutlinedButton(onClick={scope.launch {
+                refresh=true
+                try { runForegroundChecks(ctx,links.map { it.url }) } finally { refresh=false }
+            }},enabled=!refresh,modifier=Modifier.fillMaxWidth()){Text(if(refresh)t("检测中…","Checking…") else t("检查待检测网址","Check due URLs"))}
+            Text(t("使用时分批检测，每次最多 20 条，遵循网络设置。","Checks up to 20 due links while in use, respecting network settings."),style=MaterialTheme.typography.bodySmall)
             Text(t("常规复查间隔","Regular recheck interval"))
             Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){listOf(3,7,14).forEach { n->
                 FilterChip(n==period,{period=n;p.edit().putInt("interval",n).apply()},{Text("$n "+t("天","days"))})
             }}
         }
-        FlowSwitch(t("仅标记异常","Show warning dots"),dots,setDots)
+        FlowSwitch(t("显示网址状态点","Show link status dots"),dots,setDots)
+        if(dots) Text(t("绿：正常 · 蓝：跳转 · 黄/橙：受限或待复查 · 红：疑似失效。未检测不显示。","Green: responding · Blue: redirect · Yellow/orange: restricted or retry · Red: possibly gone. Unchecked links have no dot."),style=MaterialTheme.typography.bodySmall)
         if(dots)FlowSwitch(t("紧凑模式也显示","Also in compact view"),compact,setCompact)
     }
     val groups=remember(links,checks){links.groupBy {checks[it.url]?.state?:SiteState.UNKNOWN}}
@@ -128,3 +140,4 @@ fun reasonText(s:String,en:Boolean)=if(en)s else s.replace("Title","标题").rep
         }
     }
 }
+

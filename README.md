@@ -42,9 +42,17 @@ These are debug builds. Export a backup before switching versions. Signing keys 
 
 网页信息读取和链接检测会向目标网站发起网络请求。遇到需要登录或无法读取的网页，可以手动填写标题与分类。
 
+## V2.0.0
+- 壁纸缓存与单层显示、减少列表重绘；交互与界面层次优化。
+- 本地学习证据优先考虑域名与置信度，仍保留用户确认。
+- 网址正常响应显示绿点；新增使用时分批检查，遵守网络设置。
+- 应用图标使用原有蜡笔黑猫书签，旧功能和数据格式保留。
+
 ## 开发历程 · Release history
 
-- **v1.9.1 · Liquid Glass groundwork**　优化壁纸冷启动解码，按设备显示分辨率采样，降低大图首次加载的内存与解码压力 / Display-aware wallpaper decoding for faster cold starts.
+- **v2.0.0**　性能、动效、布局、分类推荐、网址状态与黑猫图标 / Performance, motion, layout, learned suggestions, link health and cat icon.
+
+- **v1.9.1 · Performance**　优化壁纸冷启动解码，按设备显示分辨率采样，降低大图首次加载的内存与解码压力 / Display-aware wallpaper decoding for faster cold starts.
 
 - **[v1.9.0](https://github.com/xudinggen985-ops/LinkMind/releases/tag/v1.9.0)**　设置重构、600 词离线库与网址健康检测 / Grouped settings, 600 offline words and link checks
 - **[v1.8.0](https://github.com/xudinggen985-ops/LinkMind/releases/tag/v1.8.0)**　分享收藏、智能搜索与自学习分类 / Share to save, search and local learning
@@ -76,3 +84,4 @@ gradle :app:testDebugUnitTest :app:assembleDebug
 发布前核对源码版本与标签，验证 APK，上传安装包、源码和校验文件，更新首页及开发历程，并将验证后的版本同步到 `main`。
 
 **开发者 · Developers**　LoneRanger_X & ChatGPT
+
