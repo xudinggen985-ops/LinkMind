@@ -1,14 +1,42 @@
-name: Stop premature Sketch release
-on: push
-permissions: {}
+name: Build Android APK
+on: [workflow_dispatch, push]
+permissions:
+  contents: read
 jobs:
-  stop:
-    if: github.ref == 'refs/heads/release/sketch-2.0.0'
+  build:
     runs-on: ubuntu-latest
-    permissions:
-      actions: write
     steps:
-      - name: Cancel only the unapproved Sketch build
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Prepare SDK 35 using runner command-line tools
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Restore persistent signing key if configured
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh api -X POST repos/xudinggen985-ops/LinkMind/actions/runs/51724435577/cancel
+          LINKMIND_DEBUG_KEYSTORE_B64: ${{ secrets.LINKMIND_DEBUG_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$LINKMIND_DEBUG_KEYSTORE_B64" ]; then
+            umask 077
+            mkdir -p "$HOME/.android"
+            printf '%s' "$LINKMIND_DEBUG_KEYSTORE_B64" | base64 --decode > "$HOME/.android/debug.keystore"
+            keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey >/dev/null
+          else
+            echo "::warning::No persistent signing key configured; this debug build may not support in-place upgrades."
+          fi
+      - run: gradle :app:testDebugUnitTest :app:assembleDebug --stacktrace
+      - name: Verify APK signature
+        run: '"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LinkMind-V1.9.0
+          if-no-files-found: error
+          path: app/build/outputs/apk/debug/*.apk
+
+
+
+
