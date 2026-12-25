@@ -438,8 +438,29 @@ fun LinkMindApp() {
     val originalFile = remember { File(context.filesDir, "background-original.jpg") }
     var bitmap by remember { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(imageFile.path) {
-        val loaded = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(imageFile.path)?.asImageBitmap() }
-        if (bitmap == null && imageFile.exists()) bitmap = loaded
+        if (bitmap == null && imageFile.isFile) {
+            val loaded = withContext(Dispatchers.IO) {
+                // Decode near the device's display resolution instead of allocating the
+                // full original photo on every cold start.
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(imageFile.path, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) null else {
+                    val metrics = context.resources.displayMetrics
+                    val displayMax = maxOf(metrics.widthPixels, metrics.heightPixels)
+                    val targetMax = (displayMax * 1.25f).toInt().coerceIn(1600, 3072)
+                    var sample = 1
+                    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > targetMax) {
+                        sample *= 2
+                    }
+                    val options = BitmapFactory.Options().apply {
+                        inSampleSize = sample
+                        inPreferredConfig = Bitmap.Config.ARGB_8888
+                    }
+                    BitmapFactory.decodeFile(imageFile.path, options)?.asImageBitmap()
+                }
+            }
+            bitmap = loaded
+        }
     }
     fun appearanceJson(): JSONObject = JSONObject().put("mode", mode).put("imageMode", imageMode).put("hex", hex)
         .put("opacity", opacity).put("blur", blur).put("scrim", scrim).put("autoContrast", autoContrast)
