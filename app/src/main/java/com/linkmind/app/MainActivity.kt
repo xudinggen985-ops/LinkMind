@@ -122,7 +122,7 @@ class MainActivity : ComponentActivity() {
         val data=lifecycleScope.async(Dispatchers.IO) {loadLinks(applicationContext).sortedByDescending {it.pinned} to loadCategories(applicationContext).toList()}
         setContent {
             val preview by produceState<ImageBitmap?>(null){ value=wall.await() }
-            val library by produceState<Pair<List<SavedLink>,List<Category>>?>(null){ value=data.await() }
+            val library by produceState<Pair<List<SavedLink>,List<Category>>?>(null){ wall.await();value=data.await() }
             val startup=library
             if(startup!=null) LinkMindApp(startup,preview)
             else Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){
@@ -248,7 +248,9 @@ fun LinkMindApp(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap
     var glass by remember {mutableStateOf(runCatching{glassFrom(JSONObject(flow.getString("liquid","{}")!!))}.getOrDefault(Glass()))}
     LaunchedEffect(glass) {flow.edit().putString("liquid",glass.json().toString()).apply()}
     val low=remember { (context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).isLowRamDevice }
-    val render=remember(glass,low){if(glass.quality==0 && low)glass.copy(quality=3) else glass}
+    val render=remember(glass,low){
+        if(glass.quality==0)glass.copy(quality=if(low)3 else 2) else glass
+    }
     var hub by rememberSaveable {mutableStateOf(false)}
     var manager by remember { mutableIntStateOf(-1) }
     var page by rememberSaveable {mutableIntStateOf(0)}
@@ -303,7 +305,7 @@ fun LinkMindApp(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap
     var searchText by remember { mutableStateOf("") }
     val focusSearch=remember {FocusRequester()}
     var showAllTags by remember {mutableStateOf(false)}
-    val collapsed by remember {derivedStateOf {scroll.firstVisibleItemIndex>=2}}
+    val collapsed by remember {derivedStateOf {scroll.firstVisibleItemIndex>=3}}
     var searchActive by remember { mutableStateOf(false) }
     var recentTerms by remember { mutableStateOf(emptyList<String>()) }
     var recentVisits by remember { mutableStateOf(emptyList<String>()) }
@@ -466,6 +468,7 @@ fun LinkMindApp(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap
     BackHandler(showSettings) { if (showHistory) showHistory = false else if (appearance) appearance = false else if(page!=0)page=0 else showSettings = false }
     LaunchedEffect(status,busy){if(!busy && status.isNotEmpty()){kotlinx.coroutines.delay(2000);status=""}}
     LaunchedEffect(importStatus){if(importStatus.isNotBlank()){kotlinx.coroutines.delay(3000);importStatus=""}}
+    LaunchedEffect(Unit){withContext(Dispatchers.IO){context.binItems()}}
     LaunchedEffect(links.size,busy) {
         if(!flow.contains("high")) flow.edit().putInt("high",high).apply()
         if(!busy && links.size>high) {
@@ -587,7 +590,7 @@ fun LinkMindApp(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap
                         decodedImage.asImageBitmap()
                     } else null
                 }
-                if (decoded != null) bitmap = decoded
+                if (decoded != null) {initialWall=false;bitmap = decoded}
                 // Merge category keywords and bookmark tags; preserve existing metadata for duplicates.
                 val mergedCategories = (categories + restoredCategories).groupBy { it.name }.map { (_, group) ->
                     group.first().copy(keywords = group.flatMap { it.keywords }.distinct())
@@ -655,11 +658,14 @@ fun LinkMindApp(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap
     val systemDark = isSystemInDarkTheme()
     val fullImage = imageMode == "full" && wallpaper != null
     val source = if (fullImage) wallpaper else null
-    val frost=frostLayer(source,render)
-    val samples by produceState<WallpaperSamples?>(null, source) {
-        if(source==null)value=null
-        if (source != null) value = withContext(Dispatchers.Default) {
-            runCatching { WallpaperSamples(source) }.getOrNull()
+    // The preview and final bitmap represent the same crop. A 40×40 sample grid
+    // doesn't need a second full-screen contrast pass after the preview appears.
+    val sampleSource=if(fullImage && initialWall && preview!=null)preview else source
+    val frost=frostLayer(sampleSource,render)
+    val samples by produceState<WallpaperSamples?>(null, sampleSource) {
+        if(sampleSource==null)value=null
+        if (sampleSource != null) value = withContext(Dispatchers.Default) {
+            runCatching { WallpaperSamples(sampleSource) }.getOrNull()
         }
     }
     val imageDark = samples?.dark
@@ -671,16 +677,18 @@ fun LinkMindApp(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap
     }
     val rawAccent = runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(Color(0xFF4263EB))
     val accent by animateColorAsState(rawAccent, label = "accent")
-    val baseScheme = if (dark) darkColorScheme() else lightColorScheme()
+    val baseScheme = remember(dark){if (dark) darkColorScheme() else lightColorScheme()}
     // Keep the user's exact RGB hue on surfaces and buttons; only foreground text adapts.
     val surface by animateColorAsState(baseScheme.surface, label = "surface")
-    val scheme = baseScheme.copy(primary = accent, onPrimary = readableOn(accent),
+    val scheme = remember(baseScheme,accent,surface){baseScheme.copy(primary = accent, onPrimary = readableOn(accent),
         primaryContainer = accent, onPrimaryContainer = readableOn(accent), surface = surface,
-        secondaryContainer = accent.copy(alpha = 0.18f), onSecondaryContainer = baseScheme.onSurface)
+        secondaryContainer = accent.copy(alpha = 0.18f), onSecondaryContainer = baseScheme.onSurface)}
     val readableAccent = if (dark && accent.luminance() < 0.30f) baseScheme.onSurface
         else if (!dark && accent.luminance() > 0.18f) baseScheme.onSurface else accent
     val overlay = (if (dark) Color.Black else Color.White).copy(alpha = scrim)
-    val immersion = ImmersionStyle(samples, rootSize, overlay, autoContrast, textMode, protection, outlineStrength, localShade)
+    val immersion = remember(samples,rootSize,overlay,autoContrast,textMode,protection,outlineStrength,localShade) {
+        ImmersionStyle(samples,rootSize,overlay,autoContrast,textMode,protection,outlineStrength,localShade)
+    }
     val topBackground = samples?.sample(androidx.compose.ui.geometry.Offset.Zero, IntSize(rootSize.width, (rootSize.height * .08f).toInt()), rootSize, overlay)
     val statusInk = if (!showSettings && topBackground != null) immersion.ink(topBackground, scheme.onBackground) else scheme.onBackground
     val activity = context as? androidx.activity.ComponentActivity
@@ -692,7 +700,11 @@ fun LinkMindApp(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap
             }
         }
     }
-    val results by produceState<List<SavedLink>>(links,links,searchText,selectedCategory) {
+    val results by produceState<List<SavedLink>>(initial.first,links,searchText,selectedCategory) {
+        if(links===initial.first && searchText.isBlank() && selectedCategory=="全部"){
+            value=links
+            return@produceState
+        }
         val data=links;val query=searchText;val filter=selectedCategory
         if(query.isNotEmpty()) kotlinx.coroutines.delay(90)
         value=withContext(Dispatchers.Default){ searchLinks(data,query,filter) }
@@ -711,7 +723,7 @@ fun LinkMindApp(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap
         }) { inSettings ->
         if (!inSettings) Scaffold(containerColor = Color.Transparent, snackbarHost = { SnackbarHost(snackbar) },
             floatingActionButton = {
-                if (layout == "A" || (collapsed && glass.dynamic)) ImmersiveRegion(tint = accent.copy(alpha = opacity), radius = 16) {
+                if (!showAddDialog && (layout == "A" || (collapsed && glass.dynamic))) ImmersiveRegion(tint = accent.copy(alpha = opacity), radius = 16) {
                     TextButton(onClick = { feedback(); showAddDialog = true }, modifier = Modifier.padding(7.dp).pressBounce()) {
                         Icon(Icons.Default.Add, t("添加网址","Add URL")); androidx.compose.animation.AnimatedVisibility(glass.fab==1 || (glass.fab==0 && expandedFab)){ImmersiveText(t(" 添加网址", " Add URL"))}
                     }
@@ -1127,9 +1139,8 @@ fun LinkMindApp(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap
                 confirmButton = { TextButton(enabled=(withLinks||withTheme||withProgress||study) && (!withLinks || (previewState?.first?:-1)>=0),onClick = { pendingBackup = null; restoreBackup(data) }) { Text(t("恢复", "Restore")) } },
                 dismissButton = { TextButton(onClick = { pendingBackup = null }) { Text(t("取消", "Cancel")) } })
         }
-        if (showAddDialog) AlertDialog(containerColor = scheme.surface.copy(alpha = dialogOpacity), tonalElevation = 0.dp, onDismissRequest = { showAddDialog = false },
-            title = { Text(t("添加网址", "Add URL")) },
-            text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        FloatingPanel(showAddDialog,{showAddDialog=false},t("添加网址","Add URL"),t("关闭","Close"),dialogOpacity,true) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedTextField(urlText, { urlText = it }, modifier = Modifier.fillMaxWidth(),
                         label = { Text(t("输入网址", "Enter URL")) }, placeholder = { Text("https://example.com") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), singleLine = true)
@@ -1185,7 +1196,7 @@ fun LinkMindApp(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap
                     manualNote="";manualTags="";manualUrl = urlText; manualTitle = ""; manualDescription = ""; manualCategories.clear()
                     showAddDialog = false; showManualDialog = true
                 }) { Text(t("手动添加", "Add manually")) }
-            } }, confirmButton = { TextButton(onClick = { showAddDialog = false }) { Text(t("关闭", "Close")) } })
+            } }
         var coverTarget by remember {mutableStateOf<Category?>(null)}
         if (showCategoryEditor) Dialog(onDismissRequest = { showCategoryEditor = false },
             properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -1315,7 +1326,7 @@ fun LinkMindApp(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap
                                 imageFile.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 94, it) }
                                 b.asImageBitmap()
                             }
-                            scope.launch(Dispatchers.IO){imageFile.cachePreview(context,cropped.asAndroidBitmap())};cropSpec = spec; bitmap = cropped; cropSource = null; cropNew = false
+                            initialWall=false;scope.launch(Dispatchers.IO){imageFile.cachePreview(context,cropped.asAndroidBitmap())};cropSpec = spec; bitmap = cropped; cropSource = null; cropNew = false
                         } catch (_: Exception) { status = t("背景裁剪失败，请重试", "Crop failed. Please try again.") }
                     }
                 })
@@ -1458,12 +1469,12 @@ Group(t("我的方案","My presets")){
                 }
                 Text(t("方案保存配色和布局，背景图片独立管理。", "Presets save colors and layout; background image is managed separately."), style = MaterialTheme.typography.bodySmall)
 }
-                OutlinedButton(onClick = { mode = "system"; imageMode = "full"; hex = "#4263EB"; opacity = 0.95f; blur = 0f; scrim = 0.15f; textMode = "auto"; autoContrast = true; dialogOpacity = .96f; protection = "both"; outlineStrength = .75f; localShade = .28f; initialWall=false;imageFile.previewFile(context).delete();imageFile.delete(); originalFile.delete(); cropSpec = CropSpec(); bitmap = null }) { Text(t("恢复默认外观", "Reset appearance")) }
+                OutlinedButton(onClick = { glass=Glass(); mode = "system"; imageMode = "full"; hex = "#4263EB"; opacity = .35f; blur = 0f; scrim = 0.15f; textMode = "auto"; autoContrast = true; dialogOpacity = .96f; protection = "both"; outlineStrength = .75f; localShade = .28f; initialWall=false;imageFile.previewFile(context).delete();imageFile.delete(); originalFile.delete(); cropSpec = CropSpec(); bitmap = null }) { Text(t("恢复默认外观", "Reset appearance")) }
             }
         }, confirmButton = { TextButton(onClick = { appearance = false }) { Text(t("完成", "Done")) } })
         menuLink?.let { link ->
-            AlertDialog(containerColor = scheme.surface.copy(alpha = dialogOpacity), tonalElevation = 0.dp, onDismissRequest = { menuLink = null }, title = { Text(link.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+            FloatingPanel(true,{menuLink=null},link.title,t("关闭","Close"),dialogOpacity) {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text((health[link.url]?:Check()).label(en))
                     TextButton({menuLink=null;detailsLink=link}){Text(t("网站详情","Details"))}
                     TextButton(onClick = { menuLink = null; runCatching { visit(link) } }) { Text(t("打开网页", "Open URL")) }
@@ -1473,7 +1484,7 @@ Group(t("我的方案","My presets")){
                         Icon(Icons.Filled.PushPin, null); Spacer(Modifier.width(8.dp)); Text(if (link.pinned) t("取消置顶", "Unpin") else t("置顶网址", "Pin bookmark"))
                     }
                     TextButton(onClick = { menuLink = null; removeLink(link) }) { Text(t("删除收藏", "Delete bookmark")) }
-                } }, confirmButton = { TextButton(onClick = { menuLink = null }) { Text(t("关闭", "Close")) } })
+                } }
         }
         if (pending.isNotEmpty() && !showManualDialog) {
             ReviewUnmatched(pending.first(), pending.size, categories, habits, en, scheme.surface.copy(alpha = dialogOpacity)) { tags, all ->

@@ -105,7 +105,10 @@ val LocalFrost=staticCompositionLocalOf<ImageBitmap?> {null}
     val layer=LocalFrost.current
     val pos=remember { mutableStateOf(Offset.Zero) }
     val focus=remember { mutableStateOf<Offset?>(null) }
-    val track=if(layer!=null)Modifier.onGloballyPositioned { pos.value=it.positionInRoot() } else Modifier
+    val track=if(layer!=null)Modifier.onGloballyPositioned {
+        val next=it.positionInRoot()
+        if((pos.value-next).getDistanceSquared()>if(g.quality==2)100f else 1f)pos.value=next
+    } else Modifier
     val light=if(g.shine && g.quality<2 && g.speed>0)Modifier.pointerInput(Unit) {
         awaitEachGesture {
             val first=awaitFirstDown(false)
@@ -119,7 +122,7 @@ val LocalFrost=staticCompositionLocalOf<ImageBitmap?> {null}
     val accent=MaterialTheme.colorScheme.primary
     return then(track).then(light).drawWithCache {
         val fill=Brush.linearGradient(listOf(Color.White.copy(alpha=.14f*g.rim),accent.copy(alpha=.045f*g.blend),Color.Transparent,Color.White.copy(alpha=.09f*g.rim)))
-        val edge=Brush.linearGradient(listOf(Color.White.copy(alpha=.82f*g.rim),Color.White.copy(alpha=.06f*g.rim),accent.copy(alpha=.21f*g.rim),Color.White.copy(alpha=.65f*g.rim)))
+        
         val grain=if(g.paper && g.quality!=3)List(110){Offset((it*167f)%size.width.coerceAtLeast(1f),(it*89f)%size.height.coerceAtLeast(1f))} else emptyList()
         onDrawBehind {
             if(layer!=null && root.width>0 && root.height>0){
@@ -153,3 +156,37 @@ val LocalFrost=staticCompositionLocalOf<ImageBitmap?> {null}
         .clip(RoundedCornerShape(24)).clickable {pulse++})
 }
 
+
+// The dialog is attached to the lower trailing corner like the add button.
+// Its body can scroll independently on small screens and when the keyboard is up.
+@Composable fun FloatingPanel(visible:Boolean,close:()->Unit,heading:String,dismiss:String,alpha:Float,
+                              fromButton:Boolean=false,body:@Composable ()->Unit) {
+    val g=LocalGlass.current
+    val open=remember{MutableTransitionState(false)}
+    open.targetState=visible
+    if(visible || open.currentState || !open.isIdle){
+        androidx.compose.ui.window.Dialog(close,properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)){
+            Box(Modifier.fillMaxSize().imePadding().systemBarsPadding().padding(16.dp),
+                contentAlignment=if(fromButton)Alignment.BottomEnd else Alignment.Center){
+                Box(Modifier.matchParentSize().clickable(remember{androidx.compose.foundation.interaction.MutableInteractionSource()},null){close()})
+                val pivot=if(fromButton)TransformOrigin(.92f,.95f) else TransformOrigin.Center
+                androidx.compose.animation.AnimatedVisibility(open,
+                    enter=androidx.compose.animation.scaleIn(tween(g.ms(230)),if(fromButton).38f else .88f,pivot)+androidx.compose.animation.fadeIn(tween(g.ms(165))),
+                    exit=androidx.compose.animation.scaleOut(tween(g.ms(155)),if(fromButton).6f else .94f,pivot)+androidx.compose.animation.fadeOut(tween(g.ms(120)))){
+                    Surface(Modifier.widthIn(max=480.dp).fillMaxWidth().heightIn(max=680.dp).pointerInput(Unit){awaitEachGesture {awaitFirstDown(false)}},
+                        color=MaterialTheme.colorScheme.surface.copy(alpha=alpha.coerceAtLeast(.72f)),
+                        shape=RoundedCornerShape(g.radius.dp+6.dp),
+                        border=if(g.kind==3)null else BorderStroke(1.dp,Brush.linearGradient(listOf(Color.White.copy(.58f*g.rim),Color.Transparent,MaterialTheme.colorScheme.primary.copy(.25f))))){
+                        Column(Modifier.padding(horizontal=22.dp,vertical=12.dp)){
+                            Row(verticalAlignment=Alignment.CenterVertically) {
+                                Text(heading,Modifier.weight(1f),style=MaterialTheme.typography.titleLarge,maxLines=2,overflow=TextOverflow.Ellipsis)
+                                IconButton(close){Icon(Icons.Default.Close,dismiss)}
+                            }
+                            Box(Modifier.weight(1f,fill=false)){body()}
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

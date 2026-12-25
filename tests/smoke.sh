@@ -107,7 +107,12 @@ check_screen stats 'Save activity'
 adb shell input keyevent 4
 sleep 2
 check_screen back 'Sketchbook'
-tap_ui back Organize
+tap_ui back 'Add URL'
+check_screen add 'Enter URL'
+adb shell input keyevent 4
+sleep 2
+check_screen afterAdd 'Sketchbook'
+tap_ui afterAdd Organize
 check_screen organize 'Batch'
 tap_ui organize Order
 check_screen sorting 'Pinned links'
@@ -118,4 +123,23 @@ tap_ui again Settings
 check_screen settings 'Appearance'
 tap_ui settings Appearance
 check_screen glass 'Material'
+tap_ui glass Canvas
+check_screen canvas 'Live preview'
+adb shell input keyevent 4
+sleep 1
+adb shell input keyevent 4
+sleep 2
+check_screen themed 'Sketchbook'
+python3 - <<'METRICS'
+from pathlib import Path
+from statistics import median
+import re
+for build in ['baseline','liquid']:
+    p=Path('report')
+    times=list(map(int,re.findall(r'TotalTime: (\d+)',(p/(build+'-start.txt')).read_text())))
+    stats=(p/(build+'-frames.txt')).read_text()
+    frames=int(re.search(r'Total frames rendered: (\d+)',stats).group(1))
+    print('RESULT:',build,'cold start median:',median(times),'ms, frames:',frames)
+    assert len(times)==3 and frames>10
+METRICS
 if adb logcat -d AndroidRuntime:E '*:S' | grep -q 'FATAL EXCEPTION'; then adb logcat -d AndroidRuntime:E '*:S'; exit 1; fi

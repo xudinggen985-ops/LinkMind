@@ -244,7 +244,8 @@ fun AnniversaryCard(en: Boolean, onClose: () -> Unit) {
         Surface(shape = RoundedCornerShape(28.dp), tonalElevation = 8.dp, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Icon(Icons.Default.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(38.dp))
+                CatMark(78,1)
+                Text("2.0   /   LIQUID",style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary)
                 Text("LinkMind", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                 Text(t("第一个想法，也值得被收藏。", "A first idea is worth keeping."), style = MaterialTheme.typography.titleMedium)
                 HorizontalDivider()
@@ -259,4 +260,3 @@ fun AnniversaryCard(en: Boolean, onClose: () -> Unit) {
         }
     }
 }
-

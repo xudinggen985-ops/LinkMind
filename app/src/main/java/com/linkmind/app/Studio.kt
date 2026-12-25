@@ -46,7 +46,11 @@ import kotlin.math.*
     var note by remember {mutableStateOf("")}
     val save=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")){ uri ->
         if(uri!=null)scope.launch {
-            val json=theme().apply {remove("presets");remove("language");put("format","LinkMindTheme")}.toString()
+            val raw=theme()
+            val json=JSONObject().apply {
+                listOf("glass","hex","opacity","mode","layout","density","blur","scrim").forEach{put(it,raw.opt(it))}
+                put("format","LinkMindTheme")
+            }.toString()
             note=if(withContext(Dispatchers.IO){runCatching{ctx.contentResolver.openOutputStream(uri,"wt")!!.use { it.write(json.toByteArray()) }}.isSuccess})
                 t("主题已导出，不含壁纸与网址","Exported without wallpaper or links") else t("导出失败","Export failed")
         }
@@ -70,7 +74,7 @@ import kotlin.math.*
             set(g.preset(it));alpha(listOf(.24f,.48f,.32f,.95f)[it])
         }
         Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Brush.linearGradient(listOf(Color(0xff5868b9),Color(0xffcc828d),Color(0xff263660)))).padding(14.dp)){
-            ImmersiveRegion(Modifier.fillMaxWidth(),MaterialTheme.colorScheme.surface.copy(alpha=opacity),18){
+            ImmersiveRegion(Modifier.fillMaxWidth(),MaterialTheme.colorScheme.surface.copy(alpha=opacity.coerceAtLeast(.18f)),18){
                 Row(Modifier.padding(14.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
                     CatMark(42)
                     Column {ImmersiveText("LinkMind",style=MaterialTheme.typography.titleMedium)

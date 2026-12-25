@@ -52,9 +52,9 @@ class WallpaperSamples(bitmap: ImageBitmap) {
         val dx = (root.width - sourceWidth * scale) / 2
         val dy = (root.height - sourceHeight * scale) / 2
         var red = 0f; var green = 0f; var blue = 0f; var count = 0
-        for (y in 0..4) for (x in 0..4) {
-            val sx = ((position.x + bounds.width * (x + .5f) / 5 - dx) / (sourceWidth * scale) * n).toInt().coerceIn(0, n - 1)
-            val sy = ((position.y + bounds.height * (y + .5f) / 5 - dy) / (sourceHeight * scale) * n).toInt().coerceIn(0, n - 1)
+        for (y in 0..2) for (x in 0..2) {
+            val sx = ((position.x + bounds.width * (x + .5f) / 3 - dx) / (sourceWidth * scale) * n).toInt().coerceIn(0, n - 1)
+            val sy = ((position.y + bounds.height * (y + .5f) / 3 - dy) / (sourceHeight * scale) * n).toInt().coerceIn(0, n - 1)
             val c = grid[sy * n + sx]
             red += c.red; green += c.green; blue += c.blue; count++
         }
@@ -93,7 +93,7 @@ fun ImmersiveRegion(
         androidx.compose.ui.graphics.lerp(panel,wall,g.blend*.34f).copy(alpha=panel.alpha)
     }
     val active = style.samples != null
-    val tracking = active && style.auto && style.textMode == "auto" && tint.alpha < 1f
+    val tracking = active && style.auto && style.textMode == "auto" && tint.alpha < .86f
     val initial = if (active || tint.alpha > 0f) style.ink(tint.compositeOver(base.background), base.onSurface) else base.onSurface
     // Store only the contrast decision in snapshot state. Movement alone never invalidates content.
     val ink = remember(style, tint, initial) { mutableStateOf(initial) }
@@ -118,9 +118,9 @@ fun ImmersiveRegion(
         // Protection is local and fades as a card becomes opaque. Exact card opacity itself is unchanged.
         counter.copy(alpha = (style.localShade * (1f - tint.alpha)).coerceIn(0f, 1f))
     } else Color.Transparent
-    val themed = base.copy(onSurface = foreground, onSurfaceVariant = foreground, onBackground = foreground,
+    val themed = remember(base,foreground){base.copy(onSurface = foreground, onSurfaceVariant = foreground, onBackground = foreground,
         primary = foreground, onPrimary = counter, onSecondaryContainer = foreground,
-        outline = foreground.copy(alpha = .60f), outlineVariant = foreground.copy(alpha = .3f))
+        outline = foreground.copy(alpha = .60f), outlineVariant = foreground.copy(alpha = .3f))}
     val shadowEnabled = active && protect && style.protection in listOf("outline", "both") && style.strength > 0f
     val corner=if(decorated)g.radius else radius.toFloat()
     val shape=RoundedCornerShape(corner.dp)

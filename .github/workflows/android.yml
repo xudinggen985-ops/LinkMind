@@ -29,6 +29,14 @@ jobs:
             echo "::warning::No persistent signing key configured; this debug build may not support in-place upgrades."
           fi
       - run: gradle :app:testDebugUnitTest :app:assembleDebug --stacktrace
+      - name: Report unit test results
+        run: |
+          python3 - <<'PYTEST'
+          import glob,xml.etree.ElementTree as ET
+          for f in glob.glob("app/build/test-results/testDebugUnitTest/TEST-*.xml"):
+              t=ET.parse(f).getroot()
+              print("TEST:", t.get("name"), t.get("tests"), "failures", t.get("failures"))
+          PYTEST
       - name: Verify APK signature
         run: '"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk'
       - uses: actions/upload-artifact@v4

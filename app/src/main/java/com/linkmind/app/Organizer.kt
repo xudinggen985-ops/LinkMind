@@ -142,6 +142,7 @@ fun <T> List<T>.reordered(from:Int,to:Int):List<T>{
     val bin by produceState<List<SavedLink>>(emptyList(),page,revision) {if(page==2)value=withContext(Dispatchers.IO){c.binItems()}}
     val source=if(page==2)bin else links
     val rows by produceState<List<SavedLink>>(emptyList(),source,query,category){
+        value=emptyList()
         if(query.isNotEmpty())delay(100)
         value=withContext(Dispatchers.Default){searchLinks(source,query,category)}
     }
@@ -210,14 +211,17 @@ fun <T> List<T>.reordered(from:Int,to:Int):List<T>{
                             TextButton({ask=3}){Text(t("分享","Share"))}
                         } else {
                             TextButton({
-                                val merged=links.associateBy{it.url.linkKey()}.toMutableMap()
+                                val merged=links.toMutableList()
+                                val slots=links.mapIndexed{i,l->l.url.linkKey() to i}.toMap().toMutableMap()
                                 val valid=cats.map{it.name}.toSet()
                                 selected.forEach { l->
                                     val key=l.url.linkKey()
                                     val item=l.copy(categories=l.categories.filter{it in valid}.ifEmpty{listOf("未分类")})
-                                    merged[key]=merged[key]?.let{combine(listOf(it,item))}?:item
+                                    val slot=slots[key]
+                                    if(slot==null){slots[key]=merged.size;merged.add(item)}
+                                    else merged[slot]=combine(listOf(merged[slot],item))
                                 }
-                                update(merged.values.toList());c.erase(selected);revision++;clear()
+                                update(merged.toList());c.erase(selected);revision++;clear()
                             }){Text(t("恢复","Restore"))}
                         }
                         TextButton({ask=2}){Text(if(page==0)t("删除","Delete")else t("彻底删除","Erase"),color=MaterialTheme.colorScheme.error)}
