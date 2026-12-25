@@ -68,7 +68,6 @@ data class ImmersionStyle(
     val strength: Float, val localShade: Float
 )
 val LocalImmersion = staticCompositionLocalOf { ImmersionStyle(null, IntSize.Zero, Color.Transparent, true, "auto", "both", .7f, .25f) }
-val LocalGlassStyle = staticCompositionLocalOf { "off" }
 val LocalInk = compositionLocalOf { Color.Unspecified }
 val LocalShadowInk = compositionLocalOf { Color.Unspecified }
 val LocalGlassStyle = compositionLocalOf { "off" }
