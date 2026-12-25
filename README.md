@@ -44,6 +44,8 @@ These are debug builds. Export a backup before switching versions. Signing keys 
 
 ## 开发历程 · Release history
 
+- **v2.0.0-dev · Glass foundation**　V2.0 范围收敛为可选玻璃材质、健康网址绿点、壁纸首帧优化与新应用图标；星图等功能移至后续小版本 / Selectable glass surfaces, confirmed-healthy link dots, faster wallpaper first paint and refreshed launcher icon; other features deferred.
+
 - **v1.9.1 · Liquid Glass groundwork**　优化壁纸冷启动解码，按设备显示分辨率采样，降低大图首次加载的内存与解码压力 / Display-aware wallpaper decoding for faster cold starts.
 
 - **[v1.9.0](https://github.com/xudinggen985-ops/LinkMind/releases/tag/v1.9.0)**　设置重构、600 词离线库与网址健康检测 / Grouped settings, 600 offline words and link checks
