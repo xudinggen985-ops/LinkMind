@@ -38,12 +38,12 @@ fun String.linkKey(): String = runCatching {
 }.getOrDefault(trim())
 fun String.toTags() = split(Regex("[,，#\\s]+")).map { it.trim() }.filter { it.isNotBlank() }.distinct()
 fun JSONObject.readLabels(): List<String> = optJSONArray("labels")?.let { a -> List(a.length()) { a.optString(it) } }.orEmpty()
-fun JSONObject.details(l: SavedLink): JSONObject = put("note",l.note).put("labels",JSONArray(l.labels)).put("trained",l.trained)
+fun JSONObject.details(l: SavedLink): JSONObject = put("note",l.note).put("labels",JSONArray(l.labels)).put("trained",l.trained).put("later",l.later)
 fun combine(items: List<SavedLink>): SavedLink {
     val first = items.first()
     return first.copy(categories=items.flatMap { it.categories }.distinct().filterNot { it=="未分类" }.ifEmpty { listOf("未分类") },
         note=items.map { it.note }.filter { it.isNotBlank() }.distinct().joinToString("\n"),
-        labels=items.flatMap { it.labels }.distinct(), pinned=items.any { it.pinned },
+        labels=items.flatMap { it.labels }.distinct(), pinned=items.any { it.pinned }, later=items.any { it.later },
         trained=items.any { it.trained } && items.map { it.categories.toSet() }.distinct().size==1,
         addedAt=items.minOf { it.addedAt })
 }

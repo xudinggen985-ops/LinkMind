@@ -11,6 +11,8 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.outlined.PushPin
 import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
@@ -98,7 +100,8 @@ import org.json.JSONObject
 data class Category(val name: String, val keywords: List<String>, val symbol: String = "", val color: String = "")
 data class SavedLink(
     val url: String, val title: String, val description: String,
-    val categories: List<String>, val addedAt: Long = System.currentTimeMillis(), val pinned: Boolean = false, val note:String="", val labels:List<String> = emptyList(), val trained:Boolean=false
+    val categories: List<String>, val addedAt: Long = System.currentTimeMillis(), val pinned: Boolean = false, val note:String="", val labels:List<String> = emptyList(), val trained:Boolean=false,
+    val later: Boolean = false
 )
 
 class MainActivity : ComponentActivity() {
@@ -125,7 +128,7 @@ fun loadLinks(context: Context): MutableList<SavedLink> {
                 val a = o.getJSONArray("categories")
                 List(a.length()) { j -> a.optString(j) }.filter { it.isNotBlank() }
             } else o.optString("category").split("|").filter { it.isNotBlank() }.ifEmpty { listOf("未分类") },
-            addedAt = o.optLong("addedAt", System.currentTimeMillis()), pinned = o.optBoolean("pinned", false), note=o.optString("note"), labels=o.readLabels(), trained=o.optBoolean("trained")
+            addedAt = o.optLong("addedAt", System.currentTimeMillis()), pinned = o.optBoolean("pinned", false), note=o.optString("note"), labels=o.readLabels(), trained=o.optBoolean("trained"), later=o.optBoolean("later")
         )
     }
 }
@@ -518,7 +521,7 @@ fun LinkMindApp() {
                     val o = la.getJSONObject(i); val tags = o.getJSONArray("categories")
                     val url = o.getString("url")
                     require(url.startsWith("https://") || url.startsWith("http://"))
-                    SavedLink(url, o.getString("title"), o.optString("description"), List(tags.length()) { j -> tags.getString(j) }.ifEmpty { listOf("未分类") }, o.optLong("addedAt", System.currentTimeMillis()), o.optBoolean("pinned", false),o.optString("note"),o.readLabels(),o.optBoolean("trained"))
+                    SavedLink(url, o.getString("title"), o.optString("description"), List(tags.length()) { j -> tags.getString(j) }.ifEmpty { listOf("未分类") }, o.optLong("addedAt", System.currentTimeMillis()), o.optBoolean("pinned", false),o.optString("note"),o.readLabels(),o.optBoolean("trained"), later=o.optBoolean("later"))
                 }
                 val decoded = withContext(Dispatchers.IO) {
                     if (data.has("background")) {
@@ -638,6 +641,12 @@ fun LinkMindApp() {
                 isAppearanceLightNavigationBars = !dark
             }
         }
+    }
+    var shelf by rememberSaveable { mutableStateOf(Shelf.ALL) }
+    val laterCount = remember(links) { links.count { it.later } }
+    fun toggleLater(link: SavedLink) {
+        updateLinks(links.map { if (it.url == link.url) it.copy(later = !it.later) else it })
+        feedback()
     }
     val results by produceState<List<SavedLink>>(emptyList(),links,searchText,selectedCategory) {
         val data=links;val query=searchText;val filter=selectedCategory
@@ -767,13 +776,31 @@ fun LinkMindApp() {
                     }
                 }
                 }
-                val shown = results
+                val shown = remember(results, shelf) { results.onShelf(shelf) }
+                if (links.isNotEmpty()) item {
+                    ImmersiveRegion(Modifier.fillMaxWidth(), tint = scheme.surface.copy(alpha = opacity), radius = 16) {
+                        FlowRow(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(selected = shelf == Shelf.LATER,
+                                onClick = { shelf = if (shelf == Shelf.LATER) Shelf.ALL else Shelf.LATER },
+                                label = { Text(t("稍后读 · $laterCount", "Later · $laterCount")) })
+                            FilterChip(selected = shelf == Shelf.PINNED,
+                                onClick = { shelf = if (shelf == Shelf.PINNED) Shelf.ALL else Shelf.PINNED },
+                                label = { Text(t("已置顶", "Pinned")) })
+                            TextButton(enabled = shown.isNotEmpty(), onClick = { menuLink = shown.randomOrNull() }) {
+                                Text(t("随机一条", "Shuffle"))
+                            }
+                        }
+                    }
+                }
                 if (shown.isEmpty()) item {
                     ImmersiveRegion(Modifier.fillMaxWidth(), radius = 18) {
                         Column(Modifier.fillMaxWidth().padding(vertical = 20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Icon(Icons.Default.Bookmarks, null, Modifier.size(44.dp))
+                            androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.launcher_art),
+                                null, Modifier.size(84.dp).clip(RoundedCornerShape(22.dp)))
+                            if (links.isNotEmpty() && shelf == Shelf.LATER && laterCount == 0)
+                                ImmersiveText(t("长按收藏，加入稍后读", "Hold a bookmark to save it for later"))
                             ImmersiveText(if (links.isEmpty()) t("收藏从这里开始", "Your collection starts here") else t("没有匹配的收藏", "No matching bookmarks"), style = MaterialTheme.typography.titleMedium)
-                            TextButton(onClick = { if (links.isEmpty()) showAddDialog = true else { searchText = ""; selectedCategory = "全部" } }) { ImmersiveText(if (links.isEmpty()) t("添加第一个网址", "Add your first URL") else t("清除筛选", "Clear filters")) }
+                            TextButton(onClick = { if (links.isEmpty()) showAddDialog = true else { searchText = ""; selectedCategory = "全部"; shelf = Shelf.ALL } }) { ImmersiveText(if (links.isEmpty()) t("添加第一个网址", "Add your first URL") else t("清除筛选", "Clear filters")) }
                         }
                     }
                 }
@@ -786,6 +813,11 @@ fun LinkMindApp() {
                             Row(modifier=Modifier.heightIn(min=if(compact)52.dp else 44.dp).then(if(density=="standard")Modifier.combinedClickable(onClick={visit(link)},onLongClick={menuLink=link}) else Modifier), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 SiteIcon(link,favicons,dots && (!compact || compactDots),health[link.url]?.state?:SiteState.UNKNOWN,en)
                                 ImmersiveText(link.title.ifBlank { link.url.hostName() }, query=searchText, style = MaterialTheme.typography.titleMedium, maxLines = if (density == "compact") 1 else 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                if (shelf == Shelf.LATER) {
+                                    IconButton(onClick = { toggleLater(link) }) {
+                                        Icon(Icons.Default.Check, t("标为已读，保留收藏", "Mark read and keep bookmark"))
+                                    }
+                                } else if (link.later) Icon(Icons.Default.Schedule, t("稍后读","Read later"), Modifier.size(18.dp))
                                 if (!compact && link.pinned) Icon(Icons.Filled.PushPin, t("已置顶", "Pinned"), modifier = Modifier.size(20.dp))
                                 if(!compact)IconButton(onClick = { menuLink = link }) { Icon(Icons.Default.MoreVert, t("更多", "More")) }
                             }
@@ -952,7 +984,7 @@ fun LinkMindApp() {
                         easterPrefs.edit().putInt("version_taps", 0).apply()
                         showAnniversary = true
                     }
-                }) { Text("V1.9.0 · Clarity") }
+                }) { Text("V2.0.0 · Sketch") }
                 AnimatedVisibility(versionMessage) {
                     Text(t("这里什么都没有", "There is nothing here."), style = MaterialTheme.typography.bodySmall)
                 }
@@ -1009,6 +1041,17 @@ fun LinkMindApp() {
                 text = { Column(Modifier.verticalScroll(rememberScrollState())) {
                     val n=data.getJSONArray("links").length();val m=data.getJSONArray("categories").length()
                     if(n+m>0)FlowSwitch(t("合并 $n 个网址、$m 个分类","Merge $n links and $m categories"),withLinks){withLinks=it}
+                    if (n > 0 && withLinks) {
+                        val preview by produceState<Pair<Int,Int>?>(null, data, links) {
+                            val current = links
+                            value = withContext(Dispatchers.Default) {
+                                runCatching { previewMerge(current, data.getJSONArray("links")) }.getOrNull()
+                            }
+                        }
+                        preview?.let { (added, merged) ->
+                            Text(t("预计新增 $added 条，合并 $merged 条重复记录","$added new · $merged duplicate entries to merge"))
+                        }
+                    }
                     if(n>0 && withLinks)FlowSwitch(t("恢复分类学习记录","Restore training data"),training){training=it}
                     if(data.has("appearance"))FlowSwitch(t("应用外观和壁纸","Apply theme and wallpaper"),withTheme){withTheme=it}
                     if(data.has("high"))FlowSwitch(t("恢复星迹","Restore milestones"),withProgress){withProgress=it}
@@ -1206,7 +1249,8 @@ fun LinkMindApp() {
                     "V1.7.2 · Word Moments" to t("单词时光：设置页词卡与纪念彩蛋", "Word moments and a hidden commemorative card")
                     ,"V1.7.3 · Refinement" to t("打磨：按需词库、壁纸性能、未匹配确认与彩蛋修复","Word packs, smoother wallpapers, unmatched link review and anniversary fix"),
                     "V1.8 · Flow" to t("流转：系统分享、去重、标签与备注、模糊搜索、本地学习、备份中心、星迹和分时问候","Share to save, duplicate review, notes, tags, fuzzy search, local learning, backups, milestones and greetings"),
-                    "V1.9 · Clarity" to t("明晰：重构卡片与设置，加入可搜索手册、离线词库和自动网址检测。","Simpler cards and settings, searchable help, offline vocabulary and automatic link checks.")
+                    "V1.9 · Clarity" to t("明晰：重构卡片与设置，加入可搜索手册、离线词库和自动网址检测。","Simpler cards and settings, searchable help, offline vocabulary and automatic link checks."),
+                    "V2.0 · Sketch" to t("手绘黑猫、稍后读、置顶筛选、随机重温与备份合并预览。","Crayon cat, reading list, pinned filter, shuffle and merge preview.")
                 ).asReversed().forEach { (v, description) ->
                     Text("●  "+v, color = readableAccent, style = MaterialTheme.typography.titleMedium)
                     Row(Modifier.height(IntrinsicSize.Min)) { Box(Modifier.width(2.dp).fillMaxHeight().background(readableAccent)); Text(description,Modifier.padding(start=12.dp),style=MaterialTheme.typography.bodyMedium) }
@@ -1332,9 +1376,13 @@ Group(t("我的方案","My presets")){
         }, confirmButton = { TextButton(onClick = { appearance = false }) { Text(t("完成", "Done")) } })
         menuLink?.let { link ->
             AlertDialog(containerColor = scheme.surface.copy(alpha = dialogOpacity), tonalElevation = 0.dp, onDismissRequest = { menuLink = null }, title = { Text(link.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                text = { Column {
+                text = { Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text((health[link.url]?:Check()).label(en))
                     TextButton({menuLink=null;detailsLink=link}){Text(t("网站详情","Details"))}
+                    Text(link.url.hostName(), style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = { menuLink = null; toggleLater(link) }) {
+                        Text(if (link.later) t("移出稍后读（保留收藏）","Remove from Later") else t("加入稍后读","Read later"))
+                    }
                     TextButton(onClick = { menuLink = null; runCatching { visit(link) } }) { Text(t("打开网页", "Open URL")) }
                     TextButton(onClick = { (context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("URL", link.url)); menuLink = null }) { Text(t("复制网址", "Copy URL")) }
                     TextButton(onClick = { menuLink = null; editingLink = link; editLinkCategories.clear(); editLinkCategories.addAll(link.categories.filter { it != "未分类" }) }) { Text(t("编辑分类", "Edit categories")) }

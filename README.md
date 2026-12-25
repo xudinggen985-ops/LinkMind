@@ -11,13 +11,15 @@ Save links from any Android app, organize them with your own rules and find them
 ![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-247052)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-65549a)
 
-**[下载 V1.9.0 APK](https://github.com/xudinggen985-ops/LinkMind/releases/download/v1.9.0/LinkMind-V1.9.0.apk)** · [源码 ZIP](https://github.com/xudinggen985-ops/LinkMind/releases/download/v1.9.0/LinkMind-V1.9.0-source.zip) · [SHA-256](https://github.com/xudinggen985-ops/LinkMind/releases/download/v1.9.0/LinkMind-V1.9.0-SHA256SUMS.txt) · [全部版本](https://github.com/xudinggen985-ops/LinkMind/releases)
+**[下载 V2.0.0 APK](https://github.com/xudinggen985-ops/LinkMind/releases/download/v2.0.0/LinkMind-V2.0.0.apk)** · [源码 ZIP](https://github.com/xudinggen985-ops/LinkMind/releases/download/v2.0.0/LinkMind-V2.0.0-source.zip) · [SHA-256](https://github.com/xudinggen985-ops/LinkMind/releases/download/v2.0.0/LinkMind-V2.0.0-SHA256SUMS.txt) · [全部版本](https://github.com/xudinggen985-ops/LinkMind/releases)
 
 </div>
 
-## V1.9.0 · Clarity
+## V2.0.0 · Sketch
 
-新版把设置按用途分组，支持搜索使用说明。收藏页可以切换紧凑卡片，网址管理支持自动检查链接，单词时光内置 600 个离线词条。
+长按收藏加入**稍后读**，点勾即可移出待读列表，原收藏仍会保留。用**已置顶**快速查看常用网址，或从当前结果里**随机一条**，先预览再打开。恢复备份前可以看到预计新增和合并的数量。
+
+以下为 V1.9.0 界面，V2.0.0 新增筛选栏与手绘黑猫图标。
 
 | 收藏与分类 · Bookmarks | 设置与单词时光 · Settings |
 | :---: | :---: |
@@ -32,7 +34,7 @@ Save links from any Android app, organize them with your own rules and find them
 
 ### English quick start
 
-Share a page to LinkMind, paste several URLs or import a browser bookmark HTML file. Assign weighted keywords to categories and review the matches. A link can belong to several categories. Search, filter or pin bookmarks, check links and customize the layout. V1.9.0 adds grouped settings, searchable help and 600 offline vocabulary entries.
+Share a page to LinkMind, paste several URLs or import a browser bookmark HTML file. Assign weighted keywords to categories and review the matches. A link can belong to several categories. Search, filter or pin bookmarks, check links and customize the layout. Hold a bookmark to add it to Later. Check it off to keep the bookmark but clear its reading status. Shuffle previews a filtered result. Review new and duplicate counts before restoring.
 
 ## 安装与备份 · Installation
 
@@ -44,6 +46,7 @@ These are debug builds. Export a backup before switching versions. Signing keys 
 
 ## 开发历程 · Release history
 
+- **[v2.0.0](https://github.com/xudinggen985-ops/LinkMind/releases/tag/v2.0.0)**　手绘黑猫、稍后读、置顶筛选、随机重温与备份预览 / Sketch, read later, pinned filter, shuffle and merge preview
 - **[v1.9.0](https://github.com/xudinggen985-ops/LinkMind/releases/tag/v1.9.0)**　设置重构、600 词离线库与网址健康检测 / Grouped settings, 600 offline words and link checks
 - **[v1.8.0](https://github.com/xudinggen985-ops/LinkMind/releases/tag/v1.8.0)**　分享收藏、智能搜索与自学习分类 / Share to save, search and local learning
 - **[v1.7.3](https://github.com/xudinggen985-ops/LinkMind/releases/tag/v1.7.3)**　流畅度优化、联网词包与分类确认 / Smoother scrolling, word packs and review
@@ -58,7 +61,7 @@ These are debug builds. Export a backup before switching versions. Signing keys 
 
 ## 后续计划 · Roadmap
 
-- 探索更多黑猫书签图标和空收藏页设计。
+- 探索更多黑猫书签图标。
 - 改进备份兼容性提示，方便跨版本迁移。
 
 ## 构建与发布 · Development
