@@ -1,86 +1,76 @@
+<div align="center">
+<img src="docs/images/logo.png" width="104" alt="LinkMind 黑猫书签">
+
 # LinkMind
-一个帮忙分类网站资源的软件
 
+**把网页分享到 LinkMind，按自己的习惯整理收藏。**
 
-## Android V1.5
+Save links from any Android app, organize them with your own rules and find them again.
 
-一个原生 Android / Jetpack Compose 的智能网址收藏分类原型。
+[![Release](https://img.shields.io/github/v/release/xudinggen985-ops/LinkMind?color=ba5048)](https://github.com/xudinggen985-ops/LinkMind/releases/latest)
+![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-247052)
+![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-65549a)
 
-## 已实现
-- 输入网址并尝试读取网页标题、description 和正文摘要
-- 使用自定义关键词对标题、描述和 URL 进行匹配分类
-- 自定义分类及关键词
-- 本地保存收藏数据
-- 搜索、按分类筛选、打开和删除网址
-- 重复网址检查
-- 网页读取失败时弹出手动添加窗口，可编辑网址、标题、备注并选择分类
-- 支持每行一个网址的批量导入（逐条分析）
-- 支持通过 Android 文件选择器导入通用 Netscape Bookmark HTML 书签文件，自动提取网址和标题并按现有规则分类
+**[下载 V1.9.0 APK](https://github.com/xudinggen985-ops/LinkMind/releases/download/v1.9.0/LinkMind-V1.9.0.apk)** · [源码 ZIP](https://github.com/xudinggen985-ops/LinkMind/releases/download/v1.9.0/LinkMind-V1.9.0-source.zip) · [SHA-256](https://github.com/xudinggen985-ops/LinkMind/releases/download/v1.9.0/LinkMind-V1.9.0-SHA256SUMS.txt) · [全部版本](https://github.com/xudinggen985-ops/LinkMind/releases)
 
-## 构建
-1. 使用 Android Studio（建议较新版本）打开项目根目录。
-2. 安装 JDK 17 与 Android SDK 35。
-3. 等待 Gradle Sync。
-4. Build > Build Bundle(s) / APK(s) > Build APK(s)。
+</div>
 
-## 当前版本限制
-- 网页读取依赖目标网站允许常规 HTTP 请求；登录墙、反爬、证书异常或网络限制可能导致读取失败。
-- 读取失败时会退化为按 URL 关键词分类。
-- 数据目前保存在应用本地偏好设置中；卸载应用可能导致数据丢失。
-- 当前为可构建源码原型，不是已签名发布 APK。
-- 对于未提供 HTML 导出功能的浏览器，可先使用浏览器自带的分享/导出功能，或将书签整理为通用 HTML 文件；尚未实现各浏览器厂商的专有云同步接口。批量导入当前逐条处理，网络请求会依次发起。
+## V1.9.0 · Clarity
 
+新版把设置按用途分组，支持搜索使用说明。收藏页可以切换紧凑卡片，网址管理支持自动检查链接，单词时光内置 600 个离线词条。
 
-## 浏览器兼容说明
-LinkMind 不依赖某个浏览器品牌的专用接口，而是读取用户主动选择的通用 HTML 书签导出文件（Netscape Bookmark HTML 格式）。因此，凡是能够导出此类 HTML 文件的浏览器或书签管理工具，原则上都可以导入。不同浏览器的导出入口和文件格式可能不同；不支持导出 HTML 的浏览器，需要先通过其书签管理/导出功能转换，或使用 LinkMind 的手动添加与批量网址粘贴功能。不会在后台自动读取浏览器私有收藏数据库。
+| 收藏与分类 · Bookmarks | 设置与单词时光 · Settings |
+| :---: | :---: |
+| <img src="docs/images/bookmarks.webp" width="300" alt="按分类筛选收藏，查看网址标签"> | <img src="docs/images/settings.webp" width="300" alt="单词卡片和分组设置"> |
 
+## 从收藏到查找
 
-## V1.3 多分类
-- 每个网址可同时匹配多个分类关键词。
-- 分类筛选按“包含该分类”显示网址。
-- 手动添加/读取失败后的补充表单支持多选分类。
-- 旧版本保存的单分类数据会在读取时兼容，写入时升级为 categories 数组。
+1. **添加网址**　在浏览器里点「分享」并选择 LinkMind，也可以粘贴多行网址，或导入浏览器导出的 Netscape Bookmark HTML 文件。
+2. **设定分类**　为分类添加关键词。比如给「开发」添加 ★★★ GitHub，给「学习」添加 ★★ 教程。一篇 GitHub 教程可以同时归入两个分类。匹配结果可手动调整。
+3. **找回收藏**　用搜索和分类筛选缩小范围，长按置顶常用网站。在网址管理中查看重复项和链接检测结果。检测失败也可能是网络或网站访问限制导致的。
+4. **调整外观**　在两种首页布局间切换，裁剪壁纸，调整卡片透明度、文字保护和深浅色。应用支持中文和英文。
 
+### English quick start
 
-## V1.4 中文 / English 与分类管理
-- 主界面支持中文和 English 切换，选择保存在本机。
-- 分类可新增、编辑名称、编辑关键词和删除。
-- 修改分类名称时同步更新收藏网址上的标签。
-- 删除分类时移除关联标签；没有其他标签的网址会归入“未分类”。
-- 已有网址可以单独编辑分类，支持多选。
-- 默认分类关键词补充部分中英文词汇。
+Share a page to LinkMind, paste several URLs or import a browser bookmark HTML file. Assign weighted keywords to categories and review the matches. A link can belong to several categories. Search, filter or pin bookmarks, check links and customize the layout. V1.9.0 adds grouped settings, searchable help and 600 offline vocabulary entries.
 
-## V1.5
-- Keyword prefixes ★, ★★, ★★★ (or *, **, ***) score 1, 3, 5. Existing keywords score 1. Each distinct keyword counts once per category; all positive matches are retained, sorted by score.
-- Cards display current matching scores and fields (Title, Description, URL); manual categories are not overwritten.
-- Appearance: system/light/dark, three color presets, custom #RRGGBB, full background or top cover, opacity and blur (Android 12+), reset independent of bookmarks.
-- Build with Android Studio, JDK 17, SDK 35 and Gradle 8.10.2, or run the included GitHub Actions workflow. Debug APK is not release-signed. Existing installation updates require the same signing key.
-- Matching logic tested with standalone Kotlin test (tests/MatchTest.kt); full Android compilation and device UI testing not performed in this environment.
+## 安装与备份 · Installation
 
+发布页提供 Android 8.0 及以上版本使用的调试 APK。不同版本的签名可能不同，换版本前请先导出备份并妥善保管。若无法覆盖安装，请先确认备份可用再考虑卸载。旧版可能无法读取新版备份。
 
-## V1.6
-- Adaptive launcher icon; automatic image luminance-based theme adaptation, optional manual white/black text, adjustable overlay, eight presets and RGB/hex customization.
-- Interactive 1–3 star keyword editor; existing stored keyword prefixes remain readable and scores are unchanged.
-- Wrapping category filters, animated item changes and section expansion, press feedback and background transitions.
-- Dedicated bilingual Settings with guide, developers and version.
-- The package name and preference keys are unchanged. Debug builds from fresh CI runners may use different signing keys. Verify signing certificates before attempting an in-place upgrade; do not uninstall an old installation just to install a differently signed APK.
+These are debug builds. Export a backup before switching versions. Signing keys may differ, and uninstalling removes local data. Backups can contain private URLs.
 
+网页信息读取和链接检测会向目标网站发起网络请求。遇到需要登录或无法读取的网页，可以手动填写标题与分类。
 
-## V1.7 · Refinement (精雕细琢)
-- A/B home layout, independent Add URL and Category dialogs, animated settings navigation.
-- HSV picker preserves exact chosen theme color; automatic text contrast is optional. Card opacity is 0–100%.
-- Website icons (opt-out), category icons and colors, haptic feedback (opt-out), card styles, long-press actions, undo deletion, saved appearance presets, development history.
-- JSON backup and merge restore includes links, categories, keyword weights, appearance and the current background image. Backups contain private URLs; keep them private.
-- To make future CI APK updates use a stable key, securely configure repository Actions secret `LINKMIND_DEBUG_KEYSTORE_B64` with the base64 of an Android-compatible debug keystore (alias androiddebugkey, standard debug passwords). Never commit the keystore to the public repository. Without the secret the workflow warns and uses the runner debug key. The previous runner's private signing key is not available, so a new stable key cannot retroactively make older signed builds upgradeable. Do not uninstall while data is needed.
+## 开发历程 · Release history
 
+- **[v1.9.0](https://github.com/xudinggen985-ops/LinkMind/releases/tag/v1.9.0)**　设置重构、600 词离线库与网址健康检测 / Grouped settings, 600 offline words and link checks
+- **[v1.8.0](https://github.com/xudinggen985-ops/LinkMind/releases/tag/v1.8.0)**　分享收藏、智能搜索与自学习分类 / Share to save, search and local learning
+- **[v1.7.3](https://github.com/xudinggen985-ops/LinkMind/releases/tag/v1.7.3)**　流畅度优化、联网词包与分类确认 / Smoother scrolling, word packs and review
+- **[v1.7.2](https://github.com/xudinggen985-ops/LinkMind/releases/tag/v1.7.2)**　单词时光与纪念彩蛋 / Word Moments and anniversary card
+- **[v1.7.1](https://github.com/xudinggen985-ops/LinkMind/releases/tag/v1.7.1)**　沉浸式壁纸、背景裁剪与文字保护 / Wallpaper cropping and contrast
+- **[v1.7](https://github.com/xudinggen985-ops/LinkMind/releases/tag/v1.7)**　双布局、交互动效与数据备份 / Dual layouts, motion and backups
+- **[v1.6](https://github.com/xudinggen985-ops/LinkMind/releases/tag/v1.6)**　应用图标、分类布局和文字对比度 / App icon and category layout
+- **[v1.5](https://github.com/xudinggen985-ops/LinkMind/releases/tag/v1.5)**　星级关键词、自定义主题与壁纸 / Weighted keywords and themes
+- **v1.4**　中英文切换与分类管理 / Bilingual interface and category management
+- **v1.3**　单个网址支持多个分类 / Multiple categories per link
+- **早期原型**　网址录入、网页信息读取、关键词匹配与本地收藏 / Local bookmarks and keyword matching
 
-## V1.7.1 · Immersion (沉浸)
-- Compact full-bleed wallpaper navigation, status-bar contrast, unified opacity for resource panels, search, category wall, bookmarks, statistics and floating Add button. Dialog opacity and local text protection are independently adjustable.
-- Local wallpaper color sampling, adjustable outlined text/shadow and local shade. Background overlay and blur remain independent.
-- Non-destructive wallpaper framing with drag, pinch, zoom, rotation, reset and simplified UI preview. Current cropped image and retained source are included in backup.
-- Pin/unpin bookmarks from long-press or More menu; pins sort first in filtered results and are persisted in backup. Older backups default to unpinned.
-- Full bilingual user guide and development history.
+## 后续计划 · Roadmap
 
-## V1.7.2 · Word Moments
-- Offline word card in Settings with expandable usage and a refresh button. Original sample set: 30 words, approximate exam-group selections, not a comprehensive or official list.
-- Bilingual version easter egg and commemorative card.
+- 探索更多黑猫书签图标和空收藏页设计。
+- 改进备份兼容性提示，方便跨版本迁移。
+
+## 构建与发布 · Development
+
+使用 JDK 17、Android SDK 35 和 Gradle 8.10.2，在项目根目录运行
+
+```sh
+gradle :app:testDebugUnitTest :app:assembleDebug
+```
+
+[GitHub Actions](https://github.com/xudinggen985-ops/LinkMind/actions/workflows/android.yml) 会运行单元测试、构建并验证调试 APK。若需保持签名一致，在 Actions Secrets 中配置 `LINKMIND_DEBUG_KEYSTORE_B64`，使用标准 Android 调试密钥配置。请勿提交密钥文件。
+
+发布前核对源码版本与标签，验证 APK，上传安装包、源码和校验文件，更新首页及开发历程，并将验证后的版本同步到 `main`。
+
+**开发者 · Developers**　LoneRanger_X & ChatGPT
