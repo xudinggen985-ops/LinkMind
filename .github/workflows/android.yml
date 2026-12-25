@@ -1,63 +1,14 @@
-name: Build Android APK
-on: [workflow_dispatch, push]
-permissions:
-  contents: read
+name: Stop premature Sketch release
+on: push
+permissions: {}
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - name: Prepare SDK 35 using runner command-line tools
-        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.10.2'
-      - name: Restore persistent signing key if configured
-        env:
-          LINKMIND_DEBUG_KEYSTORE_B64: ${{ secrets.LINKMIND_DEBUG_KEYSTORE_B64 }}
-        run: |
-          if [ -n "$LINKMIND_DEBUG_KEYSTORE_B64" ]; then
-            umask 077
-            mkdir -p "$HOME/.android"
-            printf '%s' "$LINKMIND_DEBUG_KEYSTORE_B64" | base64 --decode > "$HOME/.android/debug.keystore"
-            keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey >/dev/null
-          else
-            echo "::warning::No persistent signing key configured; this debug build may not support in-place upgrades."
-          fi
-      - run: gradle :app:testDebugUnitTest :app:assembleDebug --stacktrace
-      - name: Verify APK signature
-        run: '"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk'
-      - uses: actions/upload-artifact@v4
-        with:
-          name: LinkMind-V2.0.0
-          if-no-files-found: error
-          path: app/build/outputs/apk/debug/*.apk
-  publish-sketch:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/release/sketch-2.0.0'
-    needs: build
+  stop:
+    if: github.ref == 'refs/heads/release/sketch-2.0.0'
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      actions: write
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: LinkMind-V2.0.0
-          path: package
-      - name: Publish tested Android build and matching source
+      - name: Cancel only the unapproved Sketch build
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          mv package/app-debug.apk LinkMind-V2.0.0.apk
-          git archive --prefix=LinkMind-V2.0.0/ -o LinkMind-V2.0.0-source.zip "$GITHUB_SHA"
-          sha256sum LinkMind-V2.0.0.apk LinkMind-V2.0.0-source.zip > LinkMind-V2.0.0-SHA256SUMS.txt
-          gh release create v2.0.0 --target "$GITHUB_SHA" --title 'LinkMind V2.0.0 · Sketch' \
-            --notes '手绘黑猫、稍后读、置顶筛选、随机重温与备份合并预览。长按收藏加入稍后读。调试版 APK，换版本前请导出备份，签名可能不同。 / Crayon cat, reading list, pinned filter, shuffle and backup preview. Debug APK. Export a backup before switching builds.' \
-            LinkMind-V2.0.0.apk LinkMind-V2.0.0-source.zip LinkMind-V2.0.0-SHA256SUMS.txt
+        run: gh api -X POST repos/xudinggen985-ops/LinkMind/actions/runs/51724435577/cancel
