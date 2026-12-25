@@ -5,7 +5,15 @@ export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/c
 image='system-images;android-34;google_apis;x86_64'
 sudo setfacl -m "u:$USER:rw" /dev/kvm || sudo chgrp "$(id -gn)" /dev/kvm
 sdkmanager "emulator" "$image" >/dev/null
+export ANDROID_AVD_HOME="$HOME/.android/avd"
+mkdir -p "$ANDROID_AVD_HOME"
 echo no | avdmanager create avd -n lm -k "$image" -d pixel_4 --force
+if ! test -f "$ANDROID_AVD_HOME/lm.ini"; then
+  location="$(find "$HOME" -type f -name lm.ini -print -quit)"
+  if test -n "$location"; then export ANDROID_AVD_HOME="$(dirname "$location")"; fi
+fi
+emulator -list-avds
+emulator -list-avds | grep -x lm
 emulator -avd lm -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -no-metrics >/tmp/bootlog 2>&1 &
 trap 'tail -15 /tmp/bootlog; adb emu kill || true' EXIT
 timeout 150 adb wait-for-device
@@ -15,6 +23,8 @@ for i in {1..120}; do
 done
 pkg=com.linkmind.app
 adb shell input keyevent 82
+adb shell wm size 1080x2280
+adb shell wm density 440
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell run-as "$pkg" mkdir -p shared_prefs files
 python3 - <<'PY'
