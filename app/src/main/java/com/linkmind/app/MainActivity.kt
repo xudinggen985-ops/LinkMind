@@ -390,12 +390,19 @@ fun LinkMindApp() {
     }
     val imageFile = remember { File(context.filesDir, "background.jpg") }
     val originalFile = remember { File(context.filesDir, "background-original.jpg") }
+    val previewFile = remember { File(context.filesDir, "background-preview.jpg") }
     var bitmap by remember { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(imageFile.path) {
-        if (bitmap == null && imageFile.isFile) {
+        if (imageFile.isFile) {
+            // Paint a tiny cached preview first so the wallpaper is visible immediately
+            // on subsequent launches while the display-sized image decodes off-main-thread.
+            if (previewFile.isFile) {
+                val preview = withContext(Dispatchers.IO) {
+                    BitmapFactory.decodeFile(previewFile.path)?.asImageBitmap()
+                }
+                if (preview != null) bitmap = preview
+            }
             val loaded = withContext(Dispatchers.IO) {
-                // Decode near the device's display resolution instead of allocating the
-                // full original photo on every cold start.
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeFile(imageFile.path, bounds)
                 if (bounds.outWidth <= 0 || bounds.outHeight <= 0) null else {
@@ -403,9 +410,7 @@ fun LinkMindApp() {
                     val displayMax = maxOf(metrics.widthPixels, metrics.heightPixels)
                     val targetMax = (displayMax * 1.25f).toInt().coerceIn(1600, 3072)
                     var sample = 1
-                    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > targetMax) {
-                        sample *= 2
-                    }
+                    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > targetMax) sample *= 2
                     val options = BitmapFactory.Options().apply {
                         inSampleSize = sample
                         inPreferredConfig = Bitmap.Config.ARGB_8888
@@ -413,7 +418,7 @@ fun LinkMindApp() {
                     BitmapFactory.decodeFile(imageFile.path, options)?.asImageBitmap()
                 }
             }
-            bitmap = loaded
+            if (loaded != null) bitmap = loaded
         }
     }
     fun appearanceJson(): JSONObject = JSONObject().put("mode", mode).put("imageMode", imageMode).put("hex", hex)
@@ -1159,6 +1164,12 @@ fun LinkMindApp() {
                                 val b = cropBitmap(source, cropRatio, spec)
                                 if (cropNew) originalFile.outputStream().use { source.compress(Bitmap.CompressFormat.JPEG, 96, it) }
                                 imageFile.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 94, it) }
+                                val previewScale = 512f / maxOf(b.width, b.height).coerceAtLeast(1)
+                                val preview = android.graphics.Bitmap.createScaledBitmap(b,
+                                    (b.width * previewScale).toInt().coerceAtLeast(1),
+                                    (b.height * previewScale).toInt().coerceAtLeast(1), true)
+                                previewFile.outputStream().use { preview.compress(Bitmap.CompressFormat.JPEG, 78, it) }
+                                if (preview !== b) preview.recycle()
                                 b.asImageBitmap()
                             }
                             cropSpec = spec; bitmap = cropped; cropSource = null; cropNew = false
@@ -1239,7 +1250,7 @@ Group(t("背景图片","Wallpaper")){
                         if (loaded != null) { cropNew = !originalFile.exists(); cropSource = loaded }
                     }
                 }) { Text(t("重新调整构图", "Reframe wallpaper")) }
-                TextButton(onClick = { imageFile.delete(); originalFile.delete(); cropSpec = CropSpec(); bitmap = null }) { Text(t("移除图片", "Remove image")) }
+                TextButton(onClick = { imageFile.delete(); originalFile.delete(); previewFile.delete(); cropSpec = CropSpec(); bitmap = null }) { Text(t("移除图片", "Remove image")) }
                 Text(t("背景遮罩", "Background overlay") + " ${(scrim * 100).toInt()}%")
                 Slider(scrim, { scrim = it }, valueRange = 0f..0.85f)
                 Text(t("背景模糊", "Background blur") + " ${blur.toInt()} dp")
@@ -1302,7 +1313,7 @@ Group(t("我的方案","My presets")){
                 }
                 Text(t("方案保存配色和布局，背景图片独立管理。", "Presets save colors and layout; background image is managed separately."), style = MaterialTheme.typography.bodySmall)
 }
-                OutlinedButton(onClick = { mode = "system"; imageMode = "full"; hex = "#4263EB"; opacity = 0.95f; blur = 0f; scrim = 0.15f; textMode = "auto"; autoContrast = true; dialogOpacity = .96f; protection = "both"; outlineStrength = .75f; localShade = .28f; imageFile.delete(); originalFile.delete(); cropSpec = CropSpec(); bitmap = null }) { Text(t("恢复默认外观", "Reset appearance")) }
+                OutlinedButton(onClick = { mode = "system"; imageMode = "full"; hex = "#4263EB"; opacity = 0.95f; blur = 0f; scrim = 0.15f; textMode = "auto"; autoContrast = true; dialogOpacity = .96f; protection = "both"; outlineStrength = .75f; localShade = .28f; imageFile.delete(); originalFile.delete(); previewFile.delete(); cropSpec = CropSpec(); bitmap = null }) { Text(t("恢复默认外观", "Reset appearance")) }
             }
         }, confirmButton = { TextButton(onClick = { appearance = false }) { Text(t("完成", "Done")) } })
         menuLink?.let { link ->
