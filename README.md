@@ -44,6 +44,8 @@ These are debug builds. Export a backup before switching versions. Signing keys 
 
 ## 开发历程 · Release history
 
+- **v1.9.1 · Liquid Glass groundwork**　优化壁纸冷启动解码，按设备显示分辨率采样，降低大图首次加载的内存与解码压力 / Display-aware wallpaper decoding for faster cold starts.
+
 - **[v1.9.0](https://github.com/xudinggen985-ops/LinkMind/releases/tag/v1.9.0)**　设置重构、600 词离线库与网址健康检测 / Grouped settings, 600 offline words and link checks
 - **[v1.8.0](https://github.com/xudinggen985-ops/LinkMind/releases/tag/v1.8.0)**　分享收藏、智能搜索与自学习分类 / Share to save, search and local learning
 - **[v1.7.3](https://github.com/xudinggen985-ops/LinkMind/releases/tag/v1.7.3)**　流畅度优化、联网词包与分类确认 / Smoother scrolling, word packs and review
