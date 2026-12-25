@@ -15,8 +15,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
@@ -68,6 +70,7 @@ data class ImmersionStyle(
 val LocalImmersion = staticCompositionLocalOf { ImmersionStyle(null, IntSize.Zero, Color.Transparent, true, "auto", "both", .7f, .25f) }
 val LocalInk = compositionLocalOf { Color.Unspecified }
 val LocalShadowInk = compositionLocalOf { Color.Unspecified }
+val LocalGlassStyle = compositionLocalOf { "off" }
 
 fun contrastInk(color: Color): Color = if (color.luminance() > .179f) Color.Black else Color.White
 fun ImmersionStyle.ink(background: Color, fallback: Color): Color =
@@ -115,8 +118,32 @@ fun ImmersiveRegion(
         outline = foreground.copy(alpha = .60f), outlineVariant = foreground.copy(alpha = .3f))
     val shadowEnabled = active && protect && style.protection in listOf("outline", "both") && style.strength > 0f
     val shape = RoundedCornerShape(radius.dp)
-    Box(modifier.then(track).clip(shape)
-        .background(tint).background(shade)) {
+    val glassStyle = LocalGlassStyle.current
+    val darkSurface = base.background.luminance() < .45f
+    val glassAlpha = when (glassStyle) {
+        "clear" -> if (darkSurface) .075f else .11f
+        "frosted" -> if (darkSurface) .16f else .22f
+        "adaptive" -> if (darkSurface) .12f else .17f
+        else -> 0f
+    }
+    val glassBrush = Brush.verticalGradient(
+        listOf(
+            Color.White.copy(alpha = glassAlpha + if (glassStyle == "frosted") .035f else .02f),
+            (if (darkSurface) Color.White else base.surface).copy(alpha = glassAlpha * .42f)
+        )
+    )
+    val glassBorder = Brush.linearGradient(
+        listOf(Color.White.copy(alpha = if (darkSurface) .42f else .78f),
+            Color.White.copy(alpha = if (darkSurface) .08f else .20f),
+            Color.White.copy(alpha = if (darkSurface) .30f else .58f))
+    )
+    Box(modifier.then(track)
+        .then(if (glassStyle == "off") Modifier else Modifier.shadow(if (glassStyle == "frosted") 10.dp else 5.dp, shape, clip = false))
+        .clip(shape)
+        .background(tint)
+        .then(if (glassStyle == "off") Modifier else Modifier.background(glassBrush))
+        .background(shade)
+        .then(if (glassStyle == "off") Modifier else Modifier.border(0.8.dp, glassBorder, shape))) {
         MaterialTheme(colorScheme = themed) {
             CompositionLocalProvider(LocalContentColor provides foreground,
                 LocalInk provides foreground, LocalShadowInk provides if (shadowEnabled) counter else Color.Unspecified) {
