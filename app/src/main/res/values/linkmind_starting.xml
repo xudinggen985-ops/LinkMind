@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.LinkMind.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#F9EFDE</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_linkmind_cat</item>
+        <item name="postSplashScreenTheme">@android:style/Theme.Material.Light.NoActionBar</item>
+    </style>
+</resources>

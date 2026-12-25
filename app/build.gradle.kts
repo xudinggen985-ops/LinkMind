@@ -10,8 +10,8 @@ android {
         applicationId = "com.linkmind.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 30
-        versionName = "2.0.0"
+        versionCode = 31
+        versionName = "2.0.1"
     }
     buildFeatures { compose = true }
     compileOptions {
@@ -26,6 +26,7 @@ dependencies {
     testImplementation("org.json:json:20240303")
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.activity:activity-compose:1.10.0")
+    implementation("androidx.core:core-splashscreen:1.0.1")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.animation:animation")
     implementation("androidx.compose.ui:ui-tooling-preview")

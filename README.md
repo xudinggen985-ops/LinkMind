@@ -48,7 +48,14 @@ These are debug builds. Export a backup before switching versions. Signing keys 
 - 网址正常响应显示绿点；新增使用时分批检查，遵守网络设置。
 - 应用图标使用原有蜡笔黑猫书签，旧功能和数据格式保留。
 
+## V2.0.1
+- 启动时在后台准备自定义壁纸和亮度分析，首页首次绘制直接使用用户壁纸。没有壁纸或图片损坏时使用默认背景，不延迟第二次加载。
+- 使用独立黑猫图标资源及位图回退，启动入口显式指定新图标。
+- 不迁移或删除收藏、设置及壁纸。 
+
 ## 开发历程 · Release history
+
+- **v2.0.1**　壁纸首帧加载与桌面图标兼容性修复 / First-frame wallpaper and launcher icon compatibility.
 
 - **v2.0.0**　性能、动效、布局、分类推荐、网址状态与黑猫图标 / Performance, motion, layout, learned suggestions, link health and cat icon.
 

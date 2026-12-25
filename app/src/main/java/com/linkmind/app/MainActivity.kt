@@ -8,6 +8,8 @@ import androidx.compose.ui.focus.onFocusChanged
 import android.graphics.Bitmap
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
@@ -109,13 +111,31 @@ data class SavedLink(
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
+        var firstContentReady = false
+        splash.setKeepOnScreenCondition { !firstContentReady }
         WindowCompat.setDecorFitsSystemWindows(window, false)
         @Suppress("DEPRECATION")
         window.statusBarColor = android.graphics.Color.TRANSPARENT
         @Suppress("DEPRECATION")
         window.navigationBarColor = android.graphics.Color.TRANSPARENT
-        setContent { LinkMindApp() }
+        // Decode off the UI thread. Do not mount a home screen with the default
+        // background: the OS splash remains until the first real home composition.
+        lifecycleScope.launch {
+            var startup: StartupWallpaper? = withContext(Dispatchers.IO) {
+                prepareStartupWallpaper(applicationContext)
+            }
+            setContent {
+                LinkMindApp(startup)
+                SideEffect {
+                    firstContentReady = true
+                    // The remembered UI state owns the bitmap now; don't pin the
+                    // original image for the lifetime of this Activity.
+                    startup = null
+                }
+            }
+        }
     }
 }
 
@@ -217,7 +237,7 @@ private fun readableOn(color: Color): Color =
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
-fun LinkMindApp() {
+private fun LinkMindApp(startup: StartupWallpaper?) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var links by remember { mutableStateOf(loadLinks(context).toList()) }
@@ -309,7 +329,7 @@ fun LinkMindApp() {
         }
     }
     var selectedCategory by remember { mutableStateOf("全部") }
-    var status by remember { mutableStateOf("添加网址，LinkMind 会尝试读取网页信息并自动分类。") }
+    var status by remember { mutableStateOf(if (startup?.failed == true) t("自定义壁纸无法读取，请在外观中重新选择。","Wallpaper could not be read. Choose it again in Appearance.") else "添加网址，LinkMind 会尝试读取网页信息并自动分类。") }
     var busy by remember { mutableStateOf(false) }
     var showCategoryEditor by remember { mutableStateOf(false) }
     var manualUrl by remember { mutableStateOf("") }
@@ -415,7 +435,10 @@ fun LinkMindApp() {
     var protection by remember { mutableStateOf(prefs.getString("protection", "both") ?: "both") }
     var outlineStrength by remember { mutableFloatStateOf(prefs.getFloat("outlineStrength", .75f)) }
     var localShade by remember { mutableFloatStateOf(prefs.getFloat("localShade", .28f)) }
-    var rootSize by remember { mutableStateOf(IntSize.Zero) }
+    var rootSize by remember {
+        val metrics = context.resources.displayMetrics
+        mutableStateOf(IntSize(metrics.widthPixels, metrics.heightPixels))
+    }
     val config = LocalConfiguration.current
     val fullRatio = if (rootSize.height > 0) rootSize.width.toFloat() / rootSize.height else config.screenWidthDp.toFloat() / config.screenHeightDp.coerceAtLeast(1)
     val coverRatio = (config.screenWidthDp - 32).coerceAtLeast(80).toFloat() / 180f
@@ -464,34 +487,11 @@ fun LinkMindApp() {
     }
     val imageFile = remember { File(context.filesDir, "background.jpg") }
     val originalFile = remember { File(context.filesDir, "background-original.jpg") }
-    var bitmap by remember { mutableStateOf(WallpaperMemory.get(imageFile)) }
-    LaunchedEffect(imageFile.path) {
-        if (bitmap == null && imageFile.isFile) {
-            val loaded = withContext(Dispatchers.IO) {
-                // Decode near the device's display resolution instead of allocating the
-                // full original photo on every cold start.
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeFile(imageFile.path, bounds)
-                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) null else {
-                    val metrics = context.resources.displayMetrics
-                    val displayMax = maxOf(metrics.widthPixels, metrics.heightPixels)
-                    val targetMax = (displayMax * 1.25f).toInt().coerceIn(1600, 3072)
-                    var sample = 1
-                    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > targetMax) {
-                        sample *= 2
-                    }
-                    val options = BitmapFactory.Options().apply {
-                        inSampleSize = sample
-                        inPreferredConfig = Bitmap.Config.ARGB_8888
-                    }
-                    BitmapFactory.decodeFile(imageFile.path, options)?.asImageBitmap()
-                }
-            }
-            if (bitmap == null && imageFile.isFile) {
-                bitmap = loaded
-                if (loaded != null) WallpaperMemory.put(imageFile, loaded)
-            }
-        }
+    var bitmap by remember { mutableStateOf(startup?.bitmap) }
+    // Startup already supplied the wallpaper and its luminance analysis.
+    // Future wallpaper changes are explicit user actions, not a second cold-start decode.
+    var sampledWallpaper by remember {
+        mutableStateOf(startup?.bitmap to startup?.samples)
     }
     fun appearanceJson(): JSONObject = JSONObject().put("mode", mode).put("imageMode", imageMode).put("hex", hex)
         .put("opacity", opacity).put("blur", blur).put("scrim", scrim).put("autoContrast", autoContrast)
@@ -655,12 +655,15 @@ fun LinkMindApp() {
     val systemDark = isSystemInDarkTheme()
     val fullImage = imageMode == "full" && bitmap != null
     val source = if (fullImage) bitmap else null
-    val samples by produceState<WallpaperSamples?>(null, source) {
-        value = null
-        if (source != null) value = withContext(Dispatchers.Default) {
-            runCatching { WallpaperSamples(source) }.getOrNull()
+    LaunchedEffect(source) {
+        if (source !== sampledWallpaper.first) {
+            val analyzed = source?.let { image -> withContext(Dispatchers.Default) {
+                runCatching { WallpaperSamples(image) }.getOrNull()
+            } }
+            sampledWallpaper = source to analyzed
         }
     }
+    val samples = if (source === sampledWallpaper.first) sampledWallpaper.second else null
     val imageDark = samples?.dark
     val dark = when {
         textMode == "white" -> true
@@ -1003,7 +1006,7 @@ fun LinkMindApp() {
                         easterPrefs.edit().putInt("version_taps", 0).apply()
                         showAnniversary = true
                     }
-                }) { Text("V2.0.0") }
+                }) { Text("V2.0.1") }
                 AnimatedVisibility(versionMessage) {
                     Text(t("这里什么都没有", "There is nothing here."), style = MaterialTheme.typography.bodySmall)
                 }
@@ -1258,7 +1261,8 @@ fun LinkMindApp() {
                     ,"V1.7.3 · Refinement" to t("打磨：按需词库、壁纸性能、未匹配确认与彩蛋修复","Word packs, smoother wallpapers, unmatched link review and anniversary fix"),
                     "V1.8 · Flow" to t("流转：系统分享、去重、标签与备注、模糊搜索、本地学习、备份中心、星迹和分时问候","Share to save, duplicate review, notes, tags, fuzzy search, local learning, backups, milestones and greetings"),
                     "V1.9 · Clarity" to t("明晰：重构卡片与设置，加入可搜索手册、离线词库和自动网址检测。","Simpler cards and settings, searchable help, offline vocabulary and automatic link checks."),
-                    "V2.0" to t("优化壁纸、交互动效、界面层次、本地分类推荐与网址状态标记；启用黑猫图标。","Wallpaper, motion, layout, local classification suggestions, link status and the black cat icon.")
+                    "V2.0" to t("优化壁纸、交互动效、界面层次、本地分类推荐与网址状态标记；启用黑猫图标。","Wallpaper, motion, layout, local classification suggestions, link status and the black cat icon."),
+                    "V2.0.1" to t("启动时预先加载壁纸与亮度分析，避免默认背景闪现；完善桌面图标资源。","Prepare wallpaper and contrast before the first frame; improve launcher icon resources.")
                 ).asReversed().forEach { (v, description) ->
                     Text("●  "+v, color = readableAccent, style = MaterialTheme.typography.titleMedium)
                     Row(Modifier.height(IntrinsicSize.Min)) { Box(Modifier.width(2.dp).fillMaxHeight().background(readableAccent)); Text(description,Modifier.padding(start=12.dp),style=MaterialTheme.typography.bodyMedium) }
