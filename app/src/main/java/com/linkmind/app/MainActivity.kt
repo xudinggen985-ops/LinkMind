@@ -432,7 +432,7 @@ fun LinkMindApp() {
     }
     fun appearanceJson(): JSONObject = JSONObject().put("mode", mode).put("imageMode", imageMode).put("hex", hex)
         .put("opacity", opacity).put("blur", blur).put("scrim", scrim).put("autoContrast", autoContrast)
-        .put("textMode", textMode).put("layout", layout).put("density", density).put("haptics", haptics)
+        .put("textMode", textMode).put("layout", layout).put("density", density).put("glassStyle", glassStyle).put("haptics", haptics)
         .put("favicons", favicons).put("presets", presets).put("language", language).put("dialogOpacity", dialogOpacity).put("protection", protection).put("outlineStrength", outlineStrength).put("localShade", localShade).put("cropZoom", cropSpec.zoom).put("cropX", cropSpec.centerX).put("cropY", cropSpec.centerY).put("cropRotation", cropSpec.rotation)
     LaunchedEffect(auto,links,categories,busy) {
         if(auto && links.isNotEmpty() && !busy && System.currentTimeMillis()-local>=86400000L) {
@@ -554,7 +554,7 @@ fun LinkMindApp() {
                     blur = a.optDouble("blur", blur.toDouble()).toFloat().coerceIn(0f, 30f)
                     scrim = a.optDouble("scrim", scrim.toDouble()).toFloat().coerceIn(0f, .85f)
                     autoContrast = a.optBoolean("autoContrast", autoContrast); textMode = a.optString("textMode", textMode)
-                    layout = a.optString("layout", layout); density = a.optString("density", density)
+                    layout = a.optString("layout", layout); density = a.optString("density", density); glassStyle = a.optString("glassStyle", glassStyle)
                     haptics = a.optBoolean("haptics", haptics); favicons = a.optBoolean("favicons", favicons)
                     presets = a.optString("presets", presets); language = a.optString("language", language)
                     dialogOpacity = a.optDouble("dialogOpacity", dialogOpacity.toDouble()).toFloat().coerceIn(.2f, 1f)
