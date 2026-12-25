@@ -78,8 +78,9 @@ fun WebsiteIcon(url: String) {
     }
     val icon by produceState<ImageBitmap?>(null, origin) {
         value = origin?.let { key -> faviconCache.get(key) ?: withContext(Dispatchers.IO) {
-            runCatching {
-                val conn = URL(key).openConnection() as java.net.HttpURLConnection
+            kotlinx.coroutines.delay(90)
+            pickIcon(key) { endpoint->runCatching {
+                val conn = URL(endpoint).openConnection() as java.net.HttpURLConnection
                 try {
                     conn.connectTimeout = 2500; conn.readTimeout = 2500; conn.instanceFollowRedirects = false
                     val bytes = conn.inputStream.use { stream ->
@@ -91,9 +92,11 @@ fun WebsiteIcon(url: String) {
                     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
                     if (bounds.outWidth !in 1..512 || bounds.outHeight !in 1..512) null
-                    else BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                    else BitmapFactory.decodeByteArray(bytes,0,bytes.size,BitmapFactory.Options().apply{
+                        while(maxOf(bounds.outWidth,bounds.outHeight)/inSampleSize>144)inSampleSize*=2
+                    })?.asImageBitmap()
                 } finally { conn.disconnect() }
-            }.getOrNull()
+            }.getOrNull() }
         }?.also { faviconCache.put(key, it) } }
     }
     Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surface), contentAlignment = Alignment.Center) {

@@ -11,6 +11,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.saveable.rememberSaveable
 import android.content.Context
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import android.graphics.Bitmap
 import androidx.core.view.WindowCompat
 import androidx.compose.ui.layout.onSizeChanged
@@ -134,7 +136,9 @@ class MainActivity : ComponentActivity() {
 fun loadLinks(context: Context): MutableList<SavedLink> {
     val raw = context.getSharedPreferences("linkmind", Context.MODE_PRIVATE)
         .getString("links", "[]") ?: "[]"
-    val arr = JSONArray(raw)
+    return unpackLinks(JSONArray(raw))
+}
+fun unpackLinks(arr:JSONArray):MutableList<SavedLink>{
     return MutableList(arr.length()) { i ->
         val o = arr.getJSONObject(i)
         SavedLink(
@@ -152,6 +156,7 @@ fun saveLinks(context: Context, links: List<SavedLink>) {
     links.forEach { arr.put(JSONObject().put("url", it.url).put("title", it.title)
         .put("description", it.description).put("categories", JSONArray(it.categories)).put("addedAt", it.addedAt).put("pinned", it.pinned).details(it)) }
     context.getSharedPreferences("linkmind", Context.MODE_PRIVATE).edit().putString("links", arr.toString()).apply()
+    PinWidget.refresh(context,links)
 }
 fun loadCategories(context: Context): MutableList<Category> {
     val raw = context.getSharedPreferences("linkmind", Context.MODE_PRIVATE).getString("categories", null)
@@ -271,9 +276,10 @@ fun LinkMindApp(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap
     var reset by remember { mutableStateOf(false) }
     val habits by remember(links,learn) { val snapshot=if(learn)links else emptyList();lazy { Habits(snapshot) } }
     val storePrefs = remember { context.getSharedPreferences("linkmind",0) }
+    val saving=remember {java.util.concurrent.atomic.AtomicBoolean(false)}
     DisposableEffect(storePrefs) {
         val listener=android.content.SharedPreferences.OnSharedPreferenceChangeListener { _,key ->
-            if(key=="links") links=loadLinks(context).toList()
+            if(key=="links" && !saving.get()) links=loadLinks(context).toList()
             if(key=="categories") categories=loadCategories(context).toList()
         }
         storePrefs.registerOnSharedPreferenceChangeListener(listener)
@@ -295,6 +301,9 @@ fun LinkMindApp(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap
     val keywordRows = remember { mutableStateListOf("" to 0) }
     var editingOriginalName by remember { mutableStateOf<String?>(null) }
     var searchText by remember { mutableStateOf("") }
+    val focusSearch=remember {FocusRequester()}
+    var showAllTags by remember {mutableStateOf(false)}
+    val collapsed by remember {derivedStateOf {scroll.firstVisibleItemIndex>=2}}
     var searchActive by remember { mutableStateOf(false) }
     var recentTerms by remember { mutableStateOf(emptyList<String>()) }
     var recentVisits by remember { mutableStateOf(emptyList<String>()) }
@@ -326,7 +335,8 @@ fun LinkMindApp(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap
     var manualTags by remember { mutableStateOf("") }
     fun updateLinks(newLinks: List<SavedLink>) {
         links = newLinks
-        saveLinks(context, newLinks)
+        saving.set(true)
+        try {saveLinks(context,newLinks)}finally{saving.set(false)}
     }
     fun updateCategories(newCategories: List<Category>) {
         categories = newCategories
@@ -436,15 +446,18 @@ fun LinkMindApp(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap
     var auto by remember { mutableStateOf(flow.getBoolean("daily",false)) }
     var last by remember { mutableLongStateOf(flow.getLong("last",0L)) }
     var local by remember { mutableLongStateOf(flow.getLong("local",0L)) }
+    var mergePolicy by remember {mutableIntStateOf(0)}
     var pendingBackup by remember { mutableStateOf<JSONObject?>(null) }
     fun feedback() { if (haptics) haptic.performHapticFeedback(HapticFeedbackType.LongPress) }
     fun removeLink(link: SavedLink) {
+        context.stash(listOf(link))
         val oldIndex = links.indexOfFirst { it.url == link.url }
         updateLinks(links.filterNot { it.url == link.url })
         feedback()
         scope.launch {
             val result = snackbar.showSnackbar(t("已删除收藏", "Bookmark removed"), t("撤销", "Undo"), duration = SnackbarDuration.Short)
             if (result == SnackbarResult.ActionPerformed && links.none { it.url == link.url }) {
+                context.erase(listOf(link))
                 updateLinks(links.toMutableList().apply { add(oldIndex.coerceIn(0, size), link) })
             }
         }
@@ -500,6 +513,7 @@ fun LinkMindApp(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap
                 val progress=withProgress;val includeStudy=study;val peak=high
                 withContext(Dispatchers.IO) {
                     val data=packData(list,groups)
+                    if(list.isNotEmpty()||groups.isNotEmpty())data.put("art",context.packArt(list,groups))
                     if(progress)data.put("high",peak)
                     if(includeStudy)data.put("study",context.studyBackup())
                     if(theme!=null) {
@@ -538,6 +552,7 @@ fun LinkMindApp(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap
         }
     }
     fun restoreBackup(data: JSONObject) {
+        val policy=mergePolicy
         scope.launch {
             try {
                 if(!withLinks) data.put("links",JSONArray()).put("categories",JSONArray())
@@ -583,7 +598,7 @@ fun LinkMindApp(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap
                     val k=restored.url.linkKey()
                     val idx=positions[k]
                     if(idx==null){positions[k]=mergedLinks.size;mergedLinks.add(restored)}
-                    else mergedLinks[idx]=combine(listOf(mergedLinks[idx],restored))
+                    else mergedLinks[idx]=mergeOne(mergedLinks[idx],restored,policy)
                 }
                 if(withProgress||study) {
                     if(withProgress)high=maxOf(high,data.optInt("high",0).coerceIn(0,5000))
@@ -592,6 +607,7 @@ fun LinkMindApp(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap
                 if(withLinks) {
                     high=maxOf(high,mergedLinks.size)
                     updateCategories(mergedCategories); updateLinks(mergedLinks)
+                    withContext(Dispatchers.IO){context.loadArt(data,restoredLinks,restoredCategories)}
                 }
                 flow.edit().putInt("high",high).apply()
                 data.optJSONObject("appearance")?.let { a ->
@@ -705,7 +721,13 @@ fun LinkMindApp(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap
                     ImmersiveRegion(Modifier.fillMaxWidth(), tint = if (fullImage) Color.Transparent else scheme.surface.copy(alpha = opacity), radius = 14) {
                         Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             IconButton({feedback();hub=true},modifier=Modifier.pressBounce()){Icon(Icons.Default.Hub,t("收藏星图","Galaxy"))}
-                            ImmersiveText("LinkMind", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                            ImmersiveText(if(collapsed && glass.dynamic && searchText.isNotBlank())searchText else "LinkMind", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis)
+                            AnimatedVisibility(glass.dynamic && collapsed){
+                                IconButton({scope.launch {
+                                    if(glass.speed==0f)scroll.scrollToItem(2)else scroll.animateScrollToItem(2)
+                                    runCatching {focusSearch.requestFocus()}
+                                }}){Icon(Icons.Default.Search,t("搜索收藏","Search bookmarks"))}
+                            }
                             IconButton({manager=0}){Icon(Icons.Default.Checklist,t("批量管理","Organize"))}
                             IconButton(onClick = { showSettings = true }, modifier = Modifier.pressBounce()) { Icon(Icons.Default.Settings, t("设置", "Settings")) }
                         }
@@ -760,19 +782,13 @@ fun LinkMindApp(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap
                     if (!showAddDialog && status.isNotBlank() && !status.startsWith("添加网址，")) ImmersiveRegion(tint = scheme.surface.copy(alpha = opacity)) { ImmersiveText(status, Modifier.padding(8.dp), style = MaterialTheme.typography.bodySmall) }
                 }
                 item {
-                    ImmersiveRegion(Modifier.fillMaxWidth(), radius = 12) {
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            ImmersiveText(t("收藏分类", "Collections"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                            TextButton(onClick = { feedback(); showCategoryEditor = true }) {
-                                Icon(Icons.Default.Add, null); ImmersiveText(t("管理分类", "Manage"))
-                            }
-                        }
-                    }
-                }
-                item {
                     ImmersiveRegion(Modifier.fillMaxWidth(), tint = scheme.surface.copy(alpha = opacity), radius = 16) {
-                        TextField(searchText, { searchText = it }, modifier = Modifier.fillMaxWidth().onFocusChanged { searchActive=it.isFocused },
-                            placeholder = { ImmersiveText(t("搜索收藏", "Search bookmarks")) }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true,
+                        TextField(searchText, { searchText = it }, modifier = Modifier.fillMaxWidth().focusRequester(focusSearch).onFocusChanged { searchActive=it.isFocused },
+                            placeholder = { ImmersiveText(t("搜索收藏", "Search bookmarks")) }, leadingIcon = { Icon(Icons.Default.Search, null) },
+                            trailingIcon = {
+                                if(searchText.isNotBlank())IconButton({searchText=""}){Icon(Icons.Default.Close,t("清空","Clear"))}
+                                else TextButton({showCategoryEditor=true}){ImmersiveText(t("分类管理","Manage"))}
+                            }, singleLine = true,
                             shape = RoundedCornerShape(16.dp), colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
                                 focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
                     }
@@ -790,16 +806,22 @@ fun LinkMindApp(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap
                 item {
                     ImmersiveRegion(Modifier.fillMaxWidth(), tint = scheme.surface.copy(alpha = opacity), radius = 16) {
                     FlowRow(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp).animateContentSize(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        (listOf("全部") + categories.map { it.name } + listOf("未分类")).distinct().forEach { name ->
+                        val allNames=remember(categories){(listOf("全部")+categories.map{it.name}+"未分类").distinct()}
+                        val visible=if(showAllTags || allNames.size<=7)allNames else (allNames.take(5)+selectedCategory).distinct()
+                        visible.forEach { name ->
                             FilterChip(selected = selectedCategory == name, onClick = { selectedCategory = name; feedback() }, modifier = Modifier.pressBounce(), label = {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     val category = categories.find { it.name == name }
+                                    if(category!=null)Picture("cover:"+name,Modifier.size(21.dp).clip(RoundedCornerShape(6.dp)))
                                     category?.color?.takeIf { Regex("#[0-9a-fA-F]{6}").matches(it) }?.let { shade ->
                                         Box(Modifier.size(10.dp).clip(RoundedCornerShape(5.dp)).background(Color(android.graphics.Color.parseColor(shade))))
                                     }
                                     ImmersiveText(if (name in listOf("全部","未分类")) localized(name,en) else listOf(category?.symbol.orEmpty(), name).filter { it.isNotBlank() }.joinToString(" "))
                                 }
                             })
+                        }
+                        if(allNames.size>7)TextButton({showAllTags=!showAllTags}){
+                            ImmersiveText(if(showAllTags)t("收起","Less")else t("更多 · ${allNames.size-visible.size}","More · ${allNames.size-visible.size}"))
                         }
                     }
                 }
@@ -815,14 +837,23 @@ fun LinkMindApp(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap
                     }
                 }
                 items(shown, key = { it.url }) { link ->
-                    ImmersiveRegion(modifier = Modifier.animateItem().fillMaxWidth().combinedClickable(onClick = { if(density=="compact")visit(link) else showingScores = if (link.url in showingScores) showingScores - link.url else showingScores + link.url }, onLongClick = { feedback(); menuLink = link }), radius = 18, tint = scheme.surfaceVariant.copy(alpha = opacity)) {
+                    ImmersiveRegion(modifier = Modifier.then(if(glass.speed>0f)Modifier.animateItem() else Modifier).fillMaxWidth().slideCard(glass){action->
+                        feedback()
+                        when(action){
+                            0->{editingLink=link;editLinkCategories.clear();editLinkCategories.addAll(link.categories.filterNot{it=="未分类"})}
+                            1->updateLinks(links.map{if(it.url==link.url)it.copy(pinned=!it.pinned)else it})
+                            2->detailsLink=link
+                        }
+                    }.combinedClickable(onClick = { if(density=="compact")visit(link) else showingScores = if (link.url in showingScores) showingScores - link.url else showingScores + link.url }, onLongClick = { feedback(); menuLink = link }), radius = 18, tint = scheme.surfaceVariant.copy(alpha = opacity)) {
                         val compact=density=="compact"
                         val detail=density=="detail"
                         val expanded=link.url in showingScores
-                        Column(Modifier.padding(horizontal=if(compact)12.dp else 16.dp,vertical=if(compact)0.dp else 10.dp),verticalArrangement=Arrangement.spacedBy(if(compact)0.dp else 6.dp)){
+                        Column(Modifier.then(if(glass.speed>0f && !compact)Modifier.animateContentSize(tween(glass.ms(210))) else Modifier).padding(horizontal=if(compact)12.dp else 16.dp,vertical=if(compact)0.dp else 10.dp),verticalArrangement=Arrangement.spacedBy(if(compact)0.dp else 6.dp)){
                             Row(modifier=Modifier.heightIn(min=if(compact)52.dp else 44.dp).then(if(density=="standard")Modifier.combinedClickable(onClick={visit(link)},onLongClick={menuLink=link}) else Modifier), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                SiteIcon(link,favicons,dots && (!compact || compactDots),health[link.url]?.state?:SiteState.UNKNOWN,en)
-                                ImmersiveText(link.title.ifBlank { link.url.hostName() }, query=searchText, style = MaterialTheme.typography.titleMedium, maxLines = if (density == "compact") 1 else 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                Box(Modifier.clickable {detailsLink=link}){
+                                    SiteIcon(link,favicons,dots && (!compact || compactDots),health[link.url]?.state?:SiteState.UNKNOWN,en)
+                                }
+                                ImmersiveText(remember(link,glass.concise,expanded){cleanTitle(link,glass.concise && !expanded && !detail)}, query=searchText, style = MaterialTheme.typography.titleMedium, maxLines = if (density == "compact") 1 else 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                 if (!compact && link.pinned) Icon(Icons.Filled.PushPin, t("已置顶", "Pinned"), modifier = Modifier.size(20.dp))
                                 if(!compact)IconButton(onClick = { menuLink = link }) { Icon(Icons.Default.MoreVert, t("更多", "More")) }
                             }
@@ -939,6 +970,10 @@ fun LinkMindApp(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap
                 TextButton({reset=true}){Text(t("清空学习记录","Clear learning data")+" · "+links.count { it.trained })}
                 }}
                 4->{
+                    Group(t("状态点外观","Status indicators")){
+                        Dial(t("大小","Size"),glass.dot,7f,15f){glass=glass.copy(dot=it)}
+                        FlowSwitch(t("显示在图标左下角","Use bottom left"),glass.leftDot){glass=glass.copy(leftDot=it)}
+                    }
                     HealthPage(en,links,health,dots,compactDots,{dots=it;flow.edit().putBoolean("dots",it).apply()},{compactDots=it;flow.edit().putBoolean("compactDots",it).apply()}){detailsLink=it}
                     Group(t("重复网址","Duplicates"),true){
                 OutlinedButton({scan=true},Modifier.fillMaxWidth()){Text(t("检查重复网址","Check duplicates"))}
@@ -1030,6 +1065,7 @@ fun LinkMindApp(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap
             exit=slideOutHorizontally(tween(glass.ms(215))){-it}){
             OrbitHub(links,categories,health,en,{hub=false},{detailsLink=it})
         }
+        if(manager>=0)Organizer(manager,links,categories,en,{updateLinks(it)},{updateCategories(it)}){manager=-1}
         if(success) Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) { CatMark(58,1); SuccessBurst(en){success=false} }
         if(!success && badge>=0 && pending.isEmpty() && !showManualDialog) Badge(badge,en){badge=-1}
         if(reset) AlertDialog(onDismissRequest={reset=false},title={Text(t("清空学习记录？收藏和分类将保留。","Clear learning history? Bookmarks and categories stay."))},confirmButton={TextButton({ updateLinks(links.map { it.copy(trained=false) });reset=false }){ Text(t("清空","Clear")) }},dismissButton={TextButton({reset=false}){Text(t("取消","Cancel"))}})
@@ -1051,6 +1087,8 @@ fun LinkMindApp(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap
         detailsLink?.let { l->
             AlertDialog(onDismissRequest={detailsLink=null},title={Text(l.title,maxLines=3)},text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 var checking by remember {mutableStateOf(false)}
+                PictureTools(l.url,en)
+                TextButton({context.pinLink(l,en)}){Text(t("添加桌面快捷方式","Pin shortcut to launcher"))}
                 Text(l.url);Text((health[l.url]?:Check()).label(en))
                 TextButton(enabled=!checking,onClick={checking=true;scope.launch{try{recheck(context,l.url)}finally{checking=false}}}){
                     Text(if(checking)t("检测中…","Checking…")else t("重新检测","Recheck"))
@@ -1063,16 +1101,30 @@ fun LinkMindApp(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap
             }},confirmButton={TextButton({visit(l);detailsLink=null}){Text(t("打开","Open"))}},dismissButton={TextButton({detailsLink=null}){Text(t("关闭","Close"))}})
         }
         pendingBackup?.let { data ->
+            LaunchedEffect(data){mergePolicy=0}
+            val previewState by produceState<Pair<Int,Int>?>(null,data,links){
+                val current=links
+                value=withContext(Dispatchers.Default){runCatching{previewMerge(current,data.getJSONArray("links"))}.getOrDefault(-1 to 0)}
+            }
             AlertDialog(containerColor = scheme.surface.copy(alpha = dialogOpacity), tonalElevation = 0.dp, onDismissRequest = { pendingBackup = null }, title = { Text(t("恢复备份？", "Restore backup?")) },
                 text = { Column(Modifier.verticalScroll(rememberScrollState())) {
                     val n=data.getJSONArray("links").length();val m=data.getJSONArray("categories").length()
                     if(n+m>0)FlowSwitch(t("合并 $n 个网址、$m 个分类","Merge $n links and $m categories"),withLinks){withLinks=it}
+                    if(n>0 && withLinks) {
+                        val tally=previewState
+                        if(tally==null)LinearProgressIndicator()
+                        else if(tally.first<0)Text(t("备份网址无效","Invalid links"))
+                        else {
+                            Text(t("预计新增 ${tally.first} 条 · 重复 ${tally.second} 条","${tally.first} new · ${tally.second} duplicates"))
+                            if(tally.second>0)Choices(if(en)listOf("Merge","Keep local","Prefer backup") else listOf("合并","保留本地","优先备份"),mergePolicy){mergePolicy=it}
+                        }
+                    }
                     if(n>0 && withLinks)FlowSwitch(t("恢复分类学习记录","Restore training data"),training){training=it}
                     if(data.has("appearance"))FlowSwitch(t("应用外观和壁纸","Apply theme and wallpaper"),withTheme){withTheme=it}
                     if(data.has("high"))FlowSwitch(t("恢复星迹","Restore milestones"),withProgress){withProgress=it}
                     if(data.has("study"))FlowSwitch(t("恢复单词进度","Restore word progress"),study){study=it}
                 } },
-                confirmButton = { TextButton(enabled=withLinks||withTheme||withProgress||study,onClick = { pendingBackup = null; restoreBackup(data) }) { Text(t("恢复", "Restore")) } },
+                confirmButton = { TextButton(enabled=(withLinks||withTheme||withProgress||study) && (!withLinks || (previewState?.first?:-1)>=0),onClick = { pendingBackup = null; restoreBackup(data) }) { Text(t("恢复", "Restore")) } },
                 dismissButton = { TextButton(onClick = { pendingBackup = null }) { Text(t("取消", "Cancel")) } })
         }
         if (showAddDialog) AlertDialog(containerColor = scheme.surface.copy(alpha = dialogOpacity), tonalElevation = 0.dp, onDismissRequest = { showAddDialog = false },
@@ -1134,6 +1186,7 @@ fun LinkMindApp(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap
                     showAddDialog = false; showManualDialog = true
                 }) { Text(t("手动添加", "Add manually")) }
             } }, confirmButton = { TextButton(onClick = { showAddDialog = false }) { Text(t("关闭", "Close")) } })
+        var coverTarget by remember {mutableStateOf<Category?>(null)}
         if (showCategoryEditor) Dialog(onDismissRequest = { showCategoryEditor = false },
             properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Surface(Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.83f), shape = RoundedCornerShape(26.dp),
@@ -1192,6 +1245,10 @@ fun LinkMindApp(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap
                                             val old = editingOriginalName
                                             val revised = categories.filterNot { it.name == old || it.name == name } + Category(name, keys, categorySymbol, categoryColor)
                                             updateCategories(revised)
+                                            if(old!=null && old!=name){
+                                                context.movePicture("cover:"+old,"cover:"+name)
+                                                if(selectedCategory==old)selectedCategory=name
+                                            }
                                             if (old != null && old != name) updateLinks(links.map { l ->
                                                 l.copy(categories = l.categories.map { if (it == old) name else it }.distinct())
                                             })
@@ -1206,6 +1263,11 @@ fun LinkMindApp(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap
                                 Text(t("已有分类", "Existing categories"), style = MaterialTheme.typography.titleMedium)
                                 categories.forEach { c ->
                                     Row(verticalAlignment = Alignment.CenterVertically) {
+                                        IconButton({coverTarget=c}){
+                                            Picture("cover:"+c.name,Modifier.size(38.dp).clip(RoundedCornerShape(10.dp))){
+                                                Icon(Icons.Default.MoreVert,t("封面与分享","Cover and share"))
+                                            }
+                                        }
                                         Column(Modifier.weight(1f)) {
                                             Text(listOf(c.symbol, c.name).filter { it.isNotBlank() }.joinToString(" "), style = MaterialTheme.typography.titleSmall)
                                             Text(c.keywords.joinToString("、") { raw -> val (word, stars) = keyword(raw); "${"★".repeat(stars)}$word" }.ifBlank { t("暂无关键词", "No keywords") },
@@ -1231,6 +1293,15 @@ fun LinkMindApp(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap
                     }
                 }
             }
+        }
+        coverTarget?.let{cat->
+            val list=remember(links,cat){links.filter {cat.name in it.categories}}
+            AlertDialog({coverTarget=null},title={Text(cat.name)},text={Column{
+                Picture("cover:"+cat.name,Modifier.fillMaxWidth().height(112.dp).clip(RoundedCornerShape(16.dp)))
+                PictureTools("cover:"+cat.name,en,true)
+                Text(t("仅分享此分类下的 ${list.size} 个标题与网址，请留意私人链接。","Shares ${list.size} titles and URLs only. Check for private links."))
+            }},confirmButton={TextButton({shareLinks(context,list,cat.name)},enabled=list.isNotEmpty()){Text(t("分享分类","Share category"))}},
+            dismissButton={TextButton({coverTarget=null}){Text(t("关闭","Close"))}})
         }
         if (showAnniversary) AnniversaryCard(en) { versionMessage = false; showAnniversary = false }
         cropSource?.let { source ->
@@ -1392,7 +1463,7 @@ Group(t("我的方案","My presets")){
         }, confirmButton = { TextButton(onClick = { appearance = false }) { Text(t("完成", "Done")) } })
         menuLink?.let { link ->
             AlertDialog(containerColor = scheme.surface.copy(alpha = dialogOpacity), tonalElevation = 0.dp, onDismissRequest = { menuLink = null }, title = { Text(link.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                text = { Column {
+                text = { Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text((health[link.url]?:Check()).label(en))
                     TextButton({menuLink=null;detailsLink=link}){Text(t("网站详情","Details"))}
                     TextButton(onClick = { menuLink = null; runCatching { visit(link) } }) { Text(t("打开网页", "Open URL")) }

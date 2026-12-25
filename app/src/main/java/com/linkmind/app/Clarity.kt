@@ -79,8 +79,10 @@ fun reasonText(s:String,en:Boolean)=if(en)s else s.replace("Title","标题").rep
 @Composable fun SiteIcon(link:SavedLink,online:Boolean,showDot:Boolean,state:SiteState,en:Boolean){
     val g=LocalGlass.current
     Box(contentAlignment=if(g.leftDot)Alignment.BottomStart else Alignment.BottomEnd){
+        Picture(link.url,Modifier.size(36.dp).clip(RoundedCornerShape(10.dp))){
         if(online)WebsiteIcon(link.url) else Surface(Modifier.size(32.dp),shape=RoundedCornerShape(9.dp),color=MaterialTheme.colorScheme.secondaryContainer){
             Box(contentAlignment=Alignment.Center){Text(link.title.take(1).uppercase().ifEmpty {"·"})}
+        }
         }
         if(showDot) Box(Modifier.size(g.dot.dp).background(dotTones[state.bucket()],CircleShape).border(1.dp,Color.White,CircleShape))
     }
