@@ -119,7 +119,7 @@ class MainActivity : ComponentActivity() {
         @Suppress("DEPRECATION")
         window.navigationBarColor = android.graphics.Color.TRANSPARENT
         val wall=lifecycleScope.async(Dispatchers.IO) {readPreview(applicationContext)}
-        val data=lifecycleScope.async(Dispatchers.IO) {loadLinks(applicationContext).toList() to loadCategories(applicationContext).toList()}
+        val data=lifecycleScope.async(Dispatchers.IO) {loadLinks(applicationContext).sortedByDescending {it.pinned} to loadCategories(applicationContext).toList()}
         setContent {
             val preview by produceState<ImageBitmap?>(null){ value=wall.await() }
             val library by produceState<Pair<List<SavedLink>,List<Category>>?>(null){ value=data.await() }
@@ -692,7 +692,7 @@ fun LinkMindApp(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap
             }
         }
     }
-    val results by produceState<List<SavedLink>>(emptyList(),links,searchText,selectedCategory) {
+    val results by produceState<List<SavedLink>>(links,links,searchText,selectedCategory) {
         val data=links;val query=searchText;val filter=selectedCategory
         if(query.isNotEmpty()) kotlinx.coroutines.delay(90)
         value=withContext(Dispatchers.Default){ searchLinks(data,query,filter) }
@@ -711,18 +711,18 @@ fun LinkMindApp(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap
         }) { inSettings ->
         if (!inSettings) Scaffold(containerColor = Color.Transparent, snackbarHost = { SnackbarHost(snackbar) },
             floatingActionButton = {
-                if (layout == "A") ImmersiveRegion(tint = accent.copy(alpha = opacity), radius = 16) {
+                if (layout == "A" || (collapsed && glass.dynamic)) ImmersiveRegion(tint = accent.copy(alpha = opacity), radius = 16) {
                     TextButton(onClick = { feedback(); showAddDialog = true }, modifier = Modifier.padding(7.dp).pressBounce()) {
                         Icon(Icons.Default.Add, t("添加网址","Add URL")); androidx.compose.animation.AnimatedVisibility(glass.fab==1 || (glass.fab==0 && expandedFab)){ImmersiveText(t(" 添加网址", " Add URL"))}
                     }
                 }
             }, topBar = {
                 Box(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 3.dp)) {
-                    ImmersiveRegion(Modifier.fillMaxWidth(), tint = if (fullImage) Color.Transparent else scheme.surface.copy(alpha = opacity), radius = 14) {
+                    ImmersiveRegion(Modifier.fillMaxWidth(), tint = if (fullImage && glass.kind==3) Color.Transparent else scheme.surface.copy(alpha = opacity), radius = 14) {
                         Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             IconButton({feedback();hub=true},modifier=Modifier.pressBounce()){Icon(Icons.Default.Hub,t("收藏星图","Galaxy"))}
                             ImmersiveText(if(collapsed && glass.dynamic && searchText.isNotBlank())searchText else "LinkMind", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis)
-                            AnimatedVisibility(glass.dynamic && collapsed){
+                            androidx.compose.animation.AnimatedVisibility(glass.dynamic && collapsed){
                                 IconButton({scope.launch {
                                     if(glass.speed==0f)scroll.scrollToItem(2)else scroll.animateScrollToItem(2)
                                     runCatching {focusSearch.requestFocus()}

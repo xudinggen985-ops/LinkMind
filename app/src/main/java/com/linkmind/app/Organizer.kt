@@ -174,8 +174,8 @@ fun <T> List<T>.reordered(from:Int,to:Int):List<T>{
                         item {Text(t("置顶网址","Pinned links"),color=MaterialTheme.colorScheme.primary)}
                         itemsIndexed(pins,key={_,v->"pin:"+v.url}){i,l->
                             OrderRow(l.title,i,pins.size,en){to->
-                                val it=pins.reordered(i,to).iterator()
-                                update(links.map{if(it.pinned)it.next()else it})
+                                val reorderedPins=pins.reordered(i,to).iterator()
+                                update(links.map{if(it.pinned)reorderedPins.next()else it})
                             }
                         }
                     }

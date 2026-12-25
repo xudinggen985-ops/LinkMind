@@ -37,9 +37,18 @@ jobs:
           if-no-files-found: error
           path: app/build/outputs/apk/debug/*.apk
 
+      - uses: actions/checkout@v4
+        if: github.ref == 'refs/heads/release/liquid-2.0'
+        with:
+          ref: ca319877d97fd77039a65fcf921bb0b659f411f8
+          path: legacy
+          persist-credentials: false
+      - name: Build original 1.9 on the same runner for upgrade and frame tests
+        if: github.ref == 'refs/heads/release/liquid-2.0'
+        run: gradle -p legacy :app:assembleDebug
       - name: Cold starts and scrolling on a disposable Android 34 emulator
         if: github.ref == 'refs/heads/release/liquid-2.0'
-        timeout-minutes: 12
+        timeout-minutes: 15
         run: bash tests/smoke.sh
       - uses: actions/upload-artifact@v4
         if: always() && github.ref == 'refs/heads/release/liquid-2.0'
