@@ -201,8 +201,8 @@ private class SkyRenderer(val sky:Atlas,val en:Boolean) {
                 drawIntoCanvas {
                     val canvas=it.nativeCanvas
                     val saved=canvas.save()
-                    canvas.clipRect(0f,0f,size.width,size.height)
-                    renderer.render(canvas,size.width,size.height,zoom,pan,choice,lines,dp,twinkle?.value?:.5f)
+                    canvas.clipRect(0f,0f,size.width.toFloat(),size.height.toFloat())
+                    renderer.render(canvas,size.width.toFloat(),size.height.toFloat(),zoom,pan,choice,lines,dp,twinkle?.value?:.5f)
                     canvas.restoreToCount(saved)
                 }
             }
