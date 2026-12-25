@@ -44,6 +44,7 @@ class WallpaperSamples(bitmap: ImageBitmap) {
     private val grid = Bitmap.createScaledBitmap(bitmap.asAndroidBitmap(), n, n, true).let { tiny ->
         Array(n * n) { i -> Color(tiny.getPixel(i % n, i / n)) }
     }
+    val average=Color(grid.map{it.red}.average().toFloat(),grid.map{it.green}.average().toFloat(),grid.map{it.blue}.average().toFloat())
     val dark = grid.sumOf { it.luminance().toDouble() } / grid.size < .32
     fun sample(position: Offset, bounds: IntSize, root: IntSize, globalOverlay: Color): Color {
         if (root.width <= 0 || root.height <= 0) return Color.Gray
@@ -84,6 +85,13 @@ fun ImmersiveRegion(
 ) {
     val style = LocalImmersion.current
     val base = MaterialTheme.colorScheme
+    val g=LocalGlass.current
+    val panel=tint
+    val decorated=g.kind!=3 && panel.alpha>0f
+    val tint=if(!decorated)panel else {
+        val wall=style.samples?.average ?: base.primary
+        androidx.compose.ui.graphics.lerp(panel,wall,g.blend*.34f).copy(alpha=panel.alpha)
+    }
     val active = style.samples != null
     val tracking = active && style.auto && style.textMode == "auto" && tint.alpha < 1f
     val initial = if (active || tint.alpha > 0f) style.ink(tint.compositeOver(base.background), base.onSurface) else base.onSurface
@@ -114,8 +122,10 @@ fun ImmersiveRegion(
         primary = foreground, onPrimary = counter, onSecondaryContainer = foreground,
         outline = foreground.copy(alpha = .60f), outlineVariant = foreground.copy(alpha = .3f))
     val shadowEnabled = active && protect && style.protection in listOf("outline", "both") && style.strength > 0f
-    val shape = RoundedCornerShape(radius.dp)
-    Box(modifier.then(track).clip(shape)
+    val corner=if(decorated)g.radius else radius.toFloat()
+    val shape=RoundedCornerShape(corner.dp)
+    val finish=if(decorated)Modifier.glaze(g,style.root,corner) else Modifier
+    Box(modifier.then(track).clip(shape).then(finish)
         .background(tint).background(shade)) {
         MaterialTheme(colorScheme = themed) {
             CompositionLocalProvider(LocalContentColor provides foreground,

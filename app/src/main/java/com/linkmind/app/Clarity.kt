@@ -20,7 +20,7 @@ val headings=listOf("设置","使用说明与帮助","外观与布局","收藏�
 val headingsEn=listOf("Settings","Help & guide","Appearance","Saving & categories","Link health","Interaction","Word moments","Backups","Language","About LinkMind")
 @Composable fun SettingsIndex(en:Boolean,go:(Int)->Unit){
     val icons=listOf(Icons.Default.HelpOutline,Icons.Default.Palette,Icons.Default.Bookmarks,Icons.Default.Language,Icons.Default.AutoAwesome,Icons.Default.School,Icons.Default.Backup,Icons.Default.Translate,Icons.Default.Info)
-    val notes=if(en)listOf("Quick start, search, FAQ","Layout, cards, wallpaper and colors","Sharing, keywords and learning","Automatic checks and duplicates","Animation, haptics and greetings","Vocabulary, progress and cache","Export, restore and local snapshots","English","V1.9 · Clarity") else listOf("快速入门、功能说明、常见问题","布局、卡片、壁纸与配色","分享、关键词与自学习","自动检测与重复网址","动画、触觉反馈与问候","词库、学习进度与缓存","导出、恢复与本机快照","简体中文","V1.9 · Clarity")
+    val notes=if(en)listOf("Quick start, search, FAQ","Layout, cards, wallpaper and colors","Sharing, keywords and learning","Automatic checks and duplicates","Animation, haptics and greetings","Vocabulary, progress and cache","Export, restore and local snapshots","English","V2.0 · Liquid") else listOf("快速入门、功能说明、常见问题","布局、卡片、壁纸与配色","分享、关键词与自学习","自动检测与重复网址","动画、触觉反馈与问候","词库、学习进度与缓存","导出、恢复与本机快照","简体中文","V2.0 · Liquid")
     listOf(1..1,2..6,7..9).forEach { group->
         Surface(shape=RoundedCornerShape(20.dp),color=if(group.first==1) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer) {
             Column { group.forEach { n->
@@ -77,12 +77,12 @@ fun reasonText(s:String,en:Boolean)=if(en)s else s.replace("Title","标题").rep
     return checks
 }
 @Composable fun SiteIcon(link:SavedLink,online:Boolean,showDot:Boolean,state:SiteState,en:Boolean){
-    Box(contentAlignment=Alignment.BottomEnd){
+    val g=LocalGlass.current
+    Box(contentAlignment=if(g.leftDot)Alignment.BottomStart else Alignment.BottomEnd){
         if(online)WebsiteIcon(link.url) else Surface(Modifier.size(32.dp),shape=RoundedCornerShape(9.dp),color=MaterialTheme.colorScheme.secondaryContainer){
             Box(contentAlignment=Alignment.Center){Text(link.title.take(1).uppercase().ifEmpty {"·"})}
         }
-        val dot=when(state){ SiteState.LIMITED->Color(0xffeab308);SiteState.MISSING->Color(0xffdc2626);SiteState.RETRY->Color(0xfff97316);else->null }
-        if(showDot && dot!=null)Box(Modifier.size(10.dp).background(dot,CircleShape).border(1.dp,Color.White,CircleShape))
+        if(showDot) Box(Modifier.size(g.dot.dp).background(dotTones[state.bucket()],CircleShape).border(1.dp,Color.White,CircleShape))
     }
 }
 @Composable fun HealthPage(en:Boolean,links:List<SavedLink>,checks:Map<String,Check>,dots:Boolean,compact:Boolean,setDots:(Boolean)->Unit,setCompact:(Boolean)->Unit,open:(SavedLink)->Unit){
@@ -107,7 +107,7 @@ fun reasonText(s:String,en:Boolean)=if(en)s else s.replace("Title","标题").rep
                 FilterChip(n==period,{period=n;p.edit().putInt("interval",n).apply()},{Text("$n "+t("天","days"))})
             }}
         }
-        FlowSwitch(t("仅标记异常","Show warning dots"),dots,setDots)
+        FlowSwitch(t("显示四色状态点","Show status dots"),dots,setDots)
         if(dots)FlowSwitch(t("紧凑模式也显示","Also in compact view"),compact,setCompact)
     }
     val groups=remember(links,checks){links.groupBy {checks[it.url]?.state?:SiteState.UNKNOWN}}

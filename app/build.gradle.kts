@@ -10,8 +10,8 @@ android {
         applicationId = "com.linkmind.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 22
-        versionName = "1.9.0"
+        versionCode = 23
+        versionName = "2.0.0"
     }
     buildFeatures { compose = true }
     compileOptions {
@@ -36,7 +36,3 @@ dependencies {
     implementation("org.jsoup:jsoup:1.18.3")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
-
-
-
-

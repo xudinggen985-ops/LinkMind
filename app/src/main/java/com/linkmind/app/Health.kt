@@ -72,6 +72,13 @@ fun scheduleHealth(ctx:Context,replace:Boolean=false):Boolean=runCatching {
     manager.schedule(info)==JobScheduler.RESULT_SUCCESS
 }.getOrDefault(false)
 
+fun SiteState.bucket()=when(this){
+    SiteState.OK->0
+    SiteState.MISSING->2
+    SiteState.SKIP,SiteState.UNKNOWN,SiteState.UNSUPPORTED->3
+    else->1
+}
+val dotTones=listOf(0xff2ab477,0xffecb635,0xffe25759,0xff9aa3b0).map {androidx.compose.ui.graphics.Color(it)}
 class HealthService:JobService(){
     private var task:Job?=null
     @Volatile private var request:Call?=null
@@ -114,15 +121,7 @@ class HealthService:JobService(){
             val old=decodeCheck(cache.getString(url,null))
             if(old.due(now,interval))url to old else null
         }.sortedBy { it.second.time }.take(50)
-        val client=OkHttpClient.Builder().proxy(Proxy.NO_PROXY).followRedirects(false).followSslRedirects(false)
-            .retryOnConnectionFailure(false).callTimeout(6,TimeUnit.SECONDS)
-            .dns(object:Dns{
-                override fun lookup(hostname:String):List<InetAddress> {
-                    val ips=Dns.SYSTEM.lookup(hostname).filter(::publicAddress)
-                    if(ips.isEmpty()) throw UnknownHostException()
-                    return ips
-                }
-            }).build()
+        val client=linkClient()
         val limited=mutableSetOf<String>()
         try {
             for((url,old) in due){
@@ -143,4 +142,25 @@ class HealthService:JobService(){
             }
         } finally {editor.apply();client.connectionPool.evictAll()}
     }
+}
+
+private fun linkClient()=OkHttpClient.Builder().proxy(Proxy.NO_PROXY).followRedirects(false).followSslRedirects(false)
+            .retryOnConnectionFailure(false).callTimeout(6,TimeUnit.SECONDS)
+            .dns(object:Dns{
+                override fun lookup(hostname:String):List<InetAddress> {
+                    val ips=Dns.SYSTEM.lookup(hostname).filter(::publicAddress)
+                    if(ips.isEmpty()) throw UnknownHostException()
+                    return ips
+                }
+            }).build()
+
+suspend fun recheck(ctx:Context,url:String)=withContext(Dispatchers.IO){
+    val prefs=ctx.healthPrefs()
+    val old=decodeCheck(prefs.getString(url,null))
+    val code=if(!allowedCheck(url))-1 else runCatching{
+        linkClient().newCall(Request.Builder().url(url).head().build()).execute().use {it.code}
+    }.getOrDefault(0)
+    val result=old.result(code,System.currentTimeMillis(),LocalDate.now().toEpochDay())
+    prefs.edit().putString(url,result.encode()).apply()
+    result
 }
