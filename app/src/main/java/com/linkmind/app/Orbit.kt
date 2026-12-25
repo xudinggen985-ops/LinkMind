@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.*
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import java.time.*
 import kotlin.random.Random
@@ -181,7 +182,7 @@ private class SkyRenderer(val sky:Atlas,val en:Boolean) {
             rememberInfiniteTransition(label="sky").animateFloat(.1f,.95f,infiniteRepeatable(tween(2900),RepeatMode.Reverse),label="stars")
         }else null
         Box(Modifier.weight(1f).fillMaxWidth()){
-            Canvas(Modifier.fillMaxSize().onSizeChanged {size=it}
+            Canvas(Modifier.fillMaxSize().clipToBounds().onSizeChanged {size=it}
                 .pointerInput(a){detectTransformGestures {center,delta,mult,_->
                     val next=(zoom*mult).coerceIn(.75f,12f)
                     val mid=Offset(size.width/2f,size.height/2f)
@@ -197,7 +198,13 @@ private class SkyRenderer(val sky:Atlas,val en:Boolean) {
                     }
                     choice=a.stars.minByOrNull {dist(it)}?.takeIf{dist(it)<(30f*dp)*(30f*dp)}
                 })}){
-                drawIntoCanvas { renderer.render(it.nativeCanvas,size.width.toFloat(),size.height.toFloat(),zoom,pan,choice,lines,dp,twinkle?.value?:.5f) }
+                drawIntoCanvas {
+                    val canvas=it.nativeCanvas
+                    val saved=canvas.save()
+                    canvas.clipRect(0f,0f,size.width,size.height)
+                    renderer.render(canvas,size.width,size.height,zoom,pan,choice,lines,dp,twinkle?.value?:.5f)
+                    canvas.restoreToCount(saved)
+                }
             }
             Text(if(a.stars.isEmpty())t("没有匹配结果","No matches")else "${a.stars.size} "+t("颗星","stars")+"   ·   "+if(lines)"Constellation" else "Universe",Modifier.align(Alignment.TopStart).padding(16.dp),style=MaterialTheme.typography.labelMedium)
         }

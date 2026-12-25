@@ -468,7 +468,7 @@ fun LinkMindApp(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap
     BackHandler(showSettings) { if (showHistory) showHistory = false else if (appearance) appearance = false else if(page!=0)page=0 else showSettings = false }
     LaunchedEffect(status,busy){if(!busy && status.isNotEmpty()){kotlinx.coroutines.delay(2000);status=""}}
     LaunchedEffect(importStatus){if(importStatus.isNotBlank()){kotlinx.coroutines.delay(3000);importStatus=""}}
-    LaunchedEffect(Unit){withContext(Dispatchers.IO){context.binItems()}}
+    LaunchedEffect(Unit){withContext(Dispatchers.IO){context.scanArt();context.binItems()}}
     LaunchedEffect(links.size,busy) {
         if(!flow.contains("high")) flow.edit().putInt("high",high).apply()
         if(!busy && links.size>high) {
@@ -695,8 +695,8 @@ fun LinkMindApp(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap
     SideEffect {
         activity?.window?.let { window ->
             WindowCompat.getInsetsController(window, window.decorView).apply {
-                isAppearanceLightStatusBars = statusInk == Color.Black || (statusInk != Color.White && statusInk.luminance() < .5f)
-                isAppearanceLightNavigationBars = !dark
+                isAppearanceLightStatusBars = !hub && (statusInk == Color.Black || (statusInk != Color.White && statusInk.luminance() < .5f))
+                isAppearanceLightNavigationBars = !dark && !hub
             }
         }
     }
@@ -710,10 +710,11 @@ fun LinkMindApp(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap
         value=withContext(Dispatchers.Default){ searchLinks(data,query,filter) }
     }
     MaterialTheme(colorScheme = scheme) {
-        CompositionLocalProvider(LocalContentColor provides scheme.onBackground, LocalImmersion provides immersion,LocalGlass provides render,LocalFrost provides frost) {
+        CompositionLocalProvider(LocalContentColor provides scheme.onBackground, LocalImmersion provides immersion,LocalGlass provides render,LocalFrost provides if(render.quality==1)frost else null) {
         Box(Modifier.fillMaxSize().onSizeChanged { rootSize = it }.background(MaterialTheme.colorScheme.background)) {
         if(source!=null) {
             Image(source,null,Modifier.fillMaxSize().then(if(blur>0)Modifier.blur(blur.dp)else Modifier),contentScale=ContentScale.Crop)
+            if(frost!=null && render.quality==2)Image(frost,null,Modifier.fillMaxSize(),alpha=glass.frost*.40f,contentScale=ContentScale.Crop)
             Box(Modifier.fillMaxSize().background(overlay))
         }
         AnimatedContent(targetState = showSettings, label = "navigation", transitionSpec = {
@@ -848,8 +849,8 @@ fun LinkMindApp(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap
                         }
                     }
                 }
-                items(shown, key = { it.url }) { link ->
-                    ImmersiveRegion(modifier = Modifier.then(if(glass.speed>0f)Modifier.animateItem() else Modifier).fillMaxWidth().slideCard(glass){action->
+                items(shown, key = { it.url },contentType={density}) { link ->
+                    ImmersiveRegion(listCard=true,modifier = Modifier.then(if(glass.speed>0f)Modifier.animateItem(fadeInSpec=null) else Modifier).fillMaxWidth().slideCard(glass){action->
                         feedback()
                         when(action){
                             0->{editingLink=link;editLinkCategories.clear();editLinkCategories.addAll(link.categories.filterNot{it=="未分类"})}
@@ -870,7 +871,7 @@ fun LinkMindApp(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap
                                 if(!compact)IconButton(onClick = { menuLink = link }) { Icon(Icons.Default.MoreVert, t("更多", "More")) }
                             }
                             if(!compact){
-                            ImmersiveText(if(detail)link.url else link.url.hostName().removePrefix("www.").ifBlank {link.url},query=searchText,style=MaterialTheme.typography.bodySmall,maxLines=if(detail)3 else 1,overflow=TextOverflow.Ellipsis)
+                            ImmersiveText(remember(link.url,detail){if(detail)link.url else link.url.hostName().removePrefix("www.").ifBlank {link.url}},query=searchText,style=MaterialTheme.typography.bodySmall,maxLines=if(detail)3 else 1,overflow=TextOverflow.Ellipsis)
                             if (link.description.isNotBlank() && (detail || expanded)) ImmersiveText(link.description, query=searchText, style = MaterialTheme.typography.bodySmall, maxLines = if (density == "detail") 8 else 2)
                             val scores = remember(link,categories,detail) { if(detail) matches(link.title, link.description, link.url, categories) else emptyList() }
                             if((detail||expanded) && link.labels.isNotEmpty()) ImmersiveText(link.labels.joinToString("  ") { "#$it" },style=MaterialTheme.typography.labelSmall)
@@ -878,7 +879,7 @@ fun LinkMindApp(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap
                             if (detail) TextButton(onClick = { showingScores = if (link.url in showingScores) showingScores - link.url else showingScores + link.url }) {
                                 ImmersiveText(t("匹配依据 · ${scores.size} 类", "Matches · ${scores.size} categories"))
                             }
-                            AnimatedVisibility(detail && expanded) {
+                            if(detail)AnimatedVisibility(expanded) {
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     ImmersiveText(t("仅展示自动匹配，不改变手动分类", "Automatic matches do not change manual tags"), style = MaterialTheme.typography.labelSmall)
                                     if (scores.isEmpty()) Text(t("无匹配", "No match"))
@@ -887,7 +888,10 @@ fun LinkMindApp(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap
                             }
                             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 link.categories.forEach { tag ->
-                                    AssistChip(onClick = { selectedCategory = tag }, label = { ImmersiveText(localized(tag,en)) })
+                                    val ink=LocalContentColor.current
+                                    ImmersiveText(localized(tag,en),Modifier.clip(RoundedCornerShape(10.dp))
+                                        .background(ink.copy(alpha=.075f)).clickable{selectedCategory=tag}
+                                        .padding(horizontal=12.dp,vertical=7.dp),style=MaterialTheme.typography.labelMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
                                 }
                                 if(detail){
                                 Spacer(Modifier.width(8.dp))

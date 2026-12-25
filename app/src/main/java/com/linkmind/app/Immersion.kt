@@ -81,6 +81,7 @@ fun ImmersiveRegion(
     tint: Color = Color.Transparent,
     radius: Int = 14,
     protect: Boolean = true,
+    listCard: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
     val style = LocalImmersion.current
@@ -93,14 +94,15 @@ fun ImmersiveRegion(
         androidx.compose.ui.graphics.lerp(panel,wall,g.blend*.34f).copy(alpha=panel.alpha)
     }
     val active = style.samples != null
-    val tracking = active && style.auto && style.textMode == "auto" && tint.alpha < .86f
+    val quick=listCard && g.quality>=2
+    val tracking = active && style.auto && style.textMode=="auto" && tint.alpha < (if(quick && tint.luminance()>.66f).51f else .86f)
     val initial = if (active || tint.alpha > 0f) style.ink(tint.compositeOver(base.background), base.onSurface) else base.onSurface
     // Store only the contrast decision in snapshot state. Movement alone never invalidates content.
     val ink = remember(style, tint, initial) { mutableStateOf(initial) }
     val track = if (!tracking) Modifier else remember(style, tint, ink) {
         var last = IntOffset(Int.MIN_VALUE, Int.MIN_VALUE)
         var bounds = IntSize.Zero
-        val step = max(1, style.root.height / 60)
+        val step = max(1, style.root.height / if(quick)20 else 60)
         Modifier.onGloballyPositioned { coordinates ->
             val pos = coordinates.positionInRoot()
             val cell = IntOffset((pos.x / step).toInt(), (pos.y / step).toInt())
@@ -118,12 +120,26 @@ fun ImmersiveRegion(
         // Protection is local and fades as a card becomes opaque. Exact card opacity itself is unchanged.
         counter.copy(alpha = (style.localShade * (1f - tint.alpha)).coerceIn(0f, 1f))
     } else Color.Transparent
+    val corner=if(decorated)g.radius else radius.toFloat()
+    val shape=RoundedCornerShape(corner.dp)
+    if(quick){
+        // A single cached layer below the list supplies diffusion. No per-row
+        // wallpaper pass, animated brush or nested MaterialTheme on this path.
+        val fill=shade.compositeOver(tint)
+        val edge=if(!decorated || g.quality==3)Modifier else Modifier.border(
+            .75.dp,Color.White.copy(alpha=.42f*g.rim),shape)
+        val outline=if(tint.alpha<.5f && active && protect && style.strength>0 && (style.protection=="outline" || style.protection=="both"))counter else Color.Unspecified
+        Box(modifier.then(track).background(fill,shape).then(edge)){
+            CompositionLocalProvider(LocalContentColor provides foreground,LocalInk provides foreground,LocalShadowInk provides outline){
+                content()
+            }
+        }
+        return
+    }
     val themed = remember(base,foreground){base.copy(onSurface = foreground, onSurfaceVariant = foreground, onBackground = foreground,
         primary = foreground, onPrimary = counter, onSecondaryContainer = foreground,
         outline = foreground.copy(alpha = .60f), outlineVariant = foreground.copy(alpha = .3f))}
     val shadowEnabled = active && protect && style.protection in listOf("outline", "both") && style.strength > 0f
-    val corner=if(decorated)g.radius else radius.toFloat()
-    val shape=RoundedCornerShape(corner.dp)
     val finish=if(decorated)Modifier.glaze(g,style.root,corner) else Modifier
     Box(modifier.then(track).clip(shape).then(finish)
         .background(tint).background(shade)) {
@@ -146,6 +162,10 @@ fun ImmersiveText(
     maxLines: Int = Int.MAX_VALUE, overflow: TextOverflow = TextOverflow.Clip, query:String=""
 ) {
     val ink = LocalInk.current
+    if(query.isBlank() && LocalShadowInk.current==Color.Unspecified){
+        Text(text,modifier,color=if(ink==Color.Unspecified)LocalContentColor.current else ink,style=style,maxLines=maxLines,overflow=overflow)
+        return
+    }
     val opposing = LocalShadowInk.current
     val strength = LocalImmersion.current.strength
     val outline = opposing != Color.Unspecified

@@ -97,7 +97,7 @@ fun <T> List<T>.reordered(from:Int,to:Int):List<T>{
     val latest by rememberUpdatedState(action)
     var delta by remember {mutableFloatStateOf(0f)}
     val shown=animateFloatAsState(delta,if(g.speed==0f)snap()else spring(1f-g.bounce*.4f,850f),label="slide")
-    return this.graphicsLayer{translationX=shown.value*.56f}.pointerInput(g.left,g.right){
+    return this.offset { IntOffset((shown.value*.56f).roundToInt(),0) }.pointerInput(g.left,g.right){
         val limit=68.dp.toPx()
         detectHorizontalDragGestures(onDragCancel={delta=0f},onDragEnd={
             val pick=if(delta<0)g.left else g.right

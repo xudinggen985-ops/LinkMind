@@ -37,6 +37,8 @@ import kotlinx.coroutines.sync.withPermit
 fun assetName(key:String)=UUID.nameUUIDFromBytes(key.toByteArray()).toString()
 private fun Context.thumb(key:String)=File(filesDir,"pic-"+assetName(key))
 private val revision=mutableIntStateOf(0)
+private var existing by mutableStateOf<Set<String>>(emptySet())
+fun Context.scanArt(){existing=filesDir.list()?.filter{it.startsWith("pic-")}?.toSet().orEmpty()}
 private val pics=android.util.LruCache<String,ImageBitmap>(24)
 private fun Context.setPicture(key:String,uri:Uri){
     val bounds=BitmapFactory.Options().apply {inJustDecodeBounds=true}
@@ -54,10 +56,12 @@ private fun Context.setPicture(key:String,uri:Uri){
 }
 fun Context.movePicture(from:String,to:String){
     val file=thumb(from)
-    if(file.exists()){file.renameTo(thumb(to));pics.remove(from);pics.remove(to);revision.intValue++}
+    if(file.exists()){file.renameTo(thumb(to));pics.remove(from);pics.remove(to);scanArt();revision.intValue++}
 }
 @Composable fun Picture(key:String,modifier:Modifier,empty:@Composable ()->Unit={}){
     val c=LocalContext.current
+    val hasPictures=existing
+    if(hasPictures.isEmpty() || remember(key){c.thumb(key).name} !in hasPictures){empty();return}
     val bitmap by produceState<ImageBitmap?>(pics.get(key),key,revision.intValue){
         value=pics.get(key)?:withContext(Dispatchers.IO){
             val f=c.thumb(key)
@@ -73,14 +77,14 @@ fun Context.movePicture(from:String,to:String){
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
         if(uri!=null)scope.launch {
             val ok=withContext(Dispatchers.IO){runCatching { c.setPicture(key,uri) }.isSuccess}
-            revision.intValue++
+            c.scanArt();revision.intValue++
             if(!ok)android.widget.Toast.makeText(c,if(en)"Can't read image" else "图片无法读取",0).show()
         }
     }
     Row(verticalAlignment=Alignment.CenterVertically){
         TextButton({picker.launch(arrayOf("image/*"))}){ Text(if(cover){if(en)"Set cover" else "设置封面"}else if(en)"Custom icon" else "自定义图标") }
         Picture(key,Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)))
-        TextButton({c.thumb(key).delete();pics.remove(key);revision.intValue++}){Text(if(en)"Reset" else "重置")}
+        TextButton({c.thumb(key).delete();pics.remove(key);c.scanArt();revision.intValue++}){Text(if(en)"Reset" else "重置")}
     }
 }
 fun Context.packArt(links:List<SavedLink>,groups:List<Category>):JSONObject {
@@ -107,7 +111,7 @@ fun Context.loadArt(data:JSONObject,links:List<SavedLink>,groups:List<Category>)
             dest.writeBytes(bytes)
         }
     }
-    revision.intValue++
+    scanArt();revision.intValue++
 }
 val fetchLimit=Semaphore(3)
 private val failed=android.util.LruCache<String,Long>(120)

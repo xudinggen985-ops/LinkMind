@@ -112,7 +112,7 @@ import kotlin.math.*
     fun t(a:String,b:String)=if(en)b else a
     Group(t("性能与动效","Performance & motion"),true){
         Choices(if(en)listOf("Auto","Full","Balanced","Lite")else listOf("自动","完整","均衡","轻量"),g.quality){set(g.copy(quality=it))}
-        Text(t("均衡关闭触摸光泽，轻量还会跳过折射和颗粒。","Balanced disables glints. Lite also skips refraction and grain."),style=MaterialTheme.typography.bodySmall)
+        Text(t("自动优先流畅度。完整开启逐卡折射与触摸光泽，均衡共用背景磨砂，轻量跳过磨砂与颗粒。","Full enables per-card refraction and glints. Balanced shares the frost layer. Lite skips frost and grain."),style=MaterialTheme.typography.bodySmall)
         FlowSwitch(t("减少动态效果","Reduce motion"),g.speed==0f){set(g.copy(speed=if(it)0f else 1f))}
         if(g.speed>0){
             Dial(t("过渡速度","Transition speed"),g.speed,.5f,2f){set(g.copy(speed=it))}
