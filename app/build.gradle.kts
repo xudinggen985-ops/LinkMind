@@ -8,6 +8,9 @@ android {
     compileSdk = 35
     defaultConfig {
         applicationId = "com.linkmind.app"
+        val alongside = project.findProperty("alongside") == "true"
+        if (alongside) applicationIdSuffix = ".liquid"
+        manifestPlaceholders["launcherLabel"] = if (alongside) "LinkMind 2" else "LinkMind"
         minSdk = 26
         targetSdk = 35
         versionCode = 23

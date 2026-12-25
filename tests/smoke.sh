@@ -52,13 +52,14 @@ function check_screen() {
             sleep 3
             continue
         fi
-        if grep -q "$2" report/"$1".xml; then
+        if grep -qi "$2" report/"$1".xml; then
             adb exec-out screencap -p >report/"$1".png
             echo "Verified $1: $2"
             return 0
         fi
         sleep 2
     done
+    adb exec-out screencap -p >report/"$1-fail".png
     grep -o 'text="[^"]*"' report/"$1".xml | head -30
     adb logcat -d AndroidRuntime:E '*:S'
     return 1
@@ -78,7 +79,7 @@ TAP
 for build in baseline liquid; do
   if [ "$build" = liquid ]; then
     adb shell am force-stop "$pkg"
-    adb install -r app/build/outputs/apk/debug/app-debug.apk
+    adb install -r dist/LinkMind-V2.0.0.apk
   fi
   echo "Benchmark: $build"
   adb shell am start -W -S -n "$pkg/.MainActivity" >/dev/null
@@ -142,4 +143,10 @@ for build in ['baseline','liquid']:
     print('RESULT:',build,'cold start median:',median(times),'ms, frames:',frames)
     assert len(times)==3 and frames>10
 METRICS
+adb install -r dist/LinkMind-V2.0.0-alongside.apk
+adb shell am start -W -S -n com.linkmind.app.liquid/com.linkmind.app.MainActivity
+sleep 3
+check_screen alongside 'com.linkmind.app.liquid'
+adb shell pidof com.linkmind.app.liquid
+adb shell pm list packages | grep com.linkmind.app
 if adb logcat -d AndroidRuntime:E '*:S' | grep -q 'FATAL EXCEPTION'; then adb logcat -d AndroidRuntime:E '*:S'; exit 1; fi

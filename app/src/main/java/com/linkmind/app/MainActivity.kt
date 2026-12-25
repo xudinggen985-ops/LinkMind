@@ -198,7 +198,7 @@ private fun classify(title: String, desc: String, url: String, categories: List<
     matches(title, desc, url, categories).map { it.name }.ifEmpty { listOf("未分类") }
 suspend fun inspectPage(input: String): Triple<String, String, String> = withContext(Dispatchers.IO) {
     val normalized = if (input.startsWith("http://") || input.startsWith("https://")) input else "https://$input"
-    val doc = Jsoup.connect(normalized).userAgent("Mozilla/5.0 LinkMind/1.0").timeout(12000).followRedirects(true).get()
+    val doc = Jsoup.connect(normalized).userAgent("Mozilla/5.0 LinkMind/2.0").timeout(12000).followRedirects(true).get()
     val title = doc.title().ifBlank { normalized }
     val desc = doc.selectFirst("meta[name=description]")?.attr("content").orEmpty()
         .ifBlank { doc.body()?.text()?.take(1200).orEmpty() }
@@ -1363,7 +1363,7 @@ fun LinkMindApp(initial:Pair<List<SavedLink>,List<Category>>,preview:ImageBitmap
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = opacity), contentColor = MaterialTheme.colorScheme.onSurfaceVariant) {
                         Column(Modifier.padding(12.dp)) {
                             Text(t("实时卡片预览", "Live card preview"), style = MaterialTheme.typography.titleSmall)
-                            Text(t("透明度 ${(opacity * 100).toInt()}%", "Opacity ${(opacity * 100).toInt()}%"))
+                            Text(t("不透明度 ${(opacity * 100).toInt()}%", "Opacity ${(opacity * 100).toInt()}%"))
                         }
                     }
                 }

@@ -45,6 +45,22 @@ jobs:
           if-no-files-found: error
           path: app/build/outputs/apk/debug/*.apk
 
+      - name: Preserve standard APK and build optional side-by-side APK
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/LinkMind-V2.0.0.apk
+          gradle -Palongside=true :app:assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk dist/LinkMind-V2.0.0-alongside.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/LinkMind-V2.0.0-alongside.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/LinkMind-V2.0.0-alongside.apk | grep "^package: name='com.linkmind.app.liquid'"
+          git archive --prefix=LinkMind-V2.0.0/ -o dist/LinkMind-V2.0.0-source.zip HEAD
+          cd dist
+          sha256sum *.apk *.zip > LinkMind-V2.0.0-SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Liquid-release
+          path: dist/
+          if-no-files-found: error
       - uses: actions/checkout@v4
         if: github.ref == 'refs/heads/release/liquid-2.0'
         with:
