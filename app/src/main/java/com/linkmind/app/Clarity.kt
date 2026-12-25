@@ -81,7 +81,7 @@ fun reasonText(s:String,en:Boolean)=if(en)s else s.replace("Title","标题").rep
         if(online)WebsiteIcon(link.url) else Surface(Modifier.size(32.dp),shape=RoundedCornerShape(9.dp),color=MaterialTheme.colorScheme.secondaryContainer){
             Box(contentAlignment=Alignment.Center){Text(link.title.take(1).uppercase().ifEmpty {"·"})}
         }
-        val dot=when(state){ SiteState.LIMITED->Color(0xffeab308);SiteState.MISSING->Color(0xffdc2626);SiteState.RETRY->Color(0xfff97316);else->null }
+        val dot=when(state){ SiteState.OK->Color(0xff22c55e);SiteState.LIMITED->Color(0xffeab308);SiteState.MISSING->Color(0xffdc2626);SiteState.RETRY->Color(0xfff97316);else->null }
         if(showDot && dot!=null)Box(Modifier.size(10.dp).background(dot,CircleShape).border(1.dp,Color.White,CircleShape))
     }
 }
