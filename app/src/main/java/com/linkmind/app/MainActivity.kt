@@ -351,6 +351,7 @@ fun LinkMindApp() {
     var textMode by remember { mutableStateOf(prefs.getString("textMode", "auto") ?: "auto") }
     var layout by remember { mutableStateOf(prefs.getString("layout", "A") ?: "A") }
     var density by remember { mutableStateOf(prefs.getString("density", "standard") ?: "standard") }
+    var glassStyle by remember { mutableStateOf(prefs.getString("glassStyle", "adaptive") ?: "adaptive") }
     var haptics by remember { mutableStateOf(prefs.getBoolean("haptics", true)) }
     var favicons by remember { mutableStateOf(prefs.getBoolean("favicons", true)) }
     var presets by remember { mutableStateOf(prefs.getString("presets", "{}") ?: "{}") }
@@ -570,9 +571,9 @@ fun LinkMindApp() {
             } catch (_: Exception) { status = t("图片读取失败", "Image could not be loaded") }
         }
     }
-    LaunchedEffect(mode, imageMode, hex, opacity, blur, autoContrast, scrim, textMode, layout, density, haptics, favicons, presets, dialogOpacity, protection, outlineStrength, localShade, cropSpec) {
+    LaunchedEffect(mode, imageMode, hex, opacity, blur, autoContrast, scrim, textMode, layout, density, glassStyle, haptics, favicons, presets, dialogOpacity, protection, outlineStrength, localShade, cropSpec) {
         prefs.edit().putString("mode", mode).putString("imageMode", imageMode).putString("hex", hex)
-            .putFloat("opacity", opacity).putFloat("blur", blur).putFloat("scrim", scrim).putBoolean("autoContrast", autoContrast).putString("textMode", textMode).putString("layout", layout).putString("density", density).putBoolean("haptics", haptics).putBoolean("favicons", favicons).putString("presets", presets).putFloat("dialogOpacity",dialogOpacity).putString("protection",protection).putFloat("outlineStrength",outlineStrength).putFloat("localShade",localShade).putFloat("cropZoom",cropSpec.zoom).putFloat("cropX",cropSpec.centerX).putFloat("cropY",cropSpec.centerY).putInt("cropRotation",cropSpec.rotation).apply()
+            .putFloat("opacity", opacity).putFloat("blur", blur).putFloat("scrim", scrim).putBoolean("autoContrast", autoContrast).putString("textMode", textMode).putString("layout", layout).putString("density", density).putString("glassStyle", glassStyle).putBoolean("haptics", haptics).putBoolean("favicons", favicons).putString("presets", presets).putFloat("dialogOpacity",dialogOpacity).putString("protection",protection).putFloat("outlineStrength",outlineStrength).putFloat("localShade",localShade).putFloat("cropZoom",cropSpec.zoom).putFloat("cropX",cropSpec.centerX).putFloat("cropY",cropSpec.centerY).putInt("cropRotation",cropSpec.rotation).apply()
     }
     val systemDark = isSystemInDarkTheme()
     val fullImage = imageMode == "full" && bitmap != null
@@ -619,7 +620,7 @@ fun LinkMindApp() {
         value=withContext(Dispatchers.Default){ searchLinks(data,query,filter) }
     }
     MaterialTheme(colorScheme = scheme) {
-        CompositionLocalProvider(LocalContentColor provides scheme.onBackground, LocalImmersion provides immersion) {
+        CompositionLocalProvider(LocalContentColor provides scheme.onBackground, LocalImmersion provides immersion, LocalGlassStyle provides glassStyle) {
         Box(Modifier.fillMaxSize().onSizeChanged { rootSize = it }.background(MaterialTheme.colorScheme.background)) {
         Crossfade(targetState = if (imageMode == "full") bitmap else null, label = "background") { bg ->
             if (bg != null) {
