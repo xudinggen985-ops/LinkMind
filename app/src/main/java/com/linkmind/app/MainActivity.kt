@@ -95,12 +95,6 @@ import org.jsoup.Jsoup
 import org.json.JSONArray
 import org.json.JSONObject
 
-data class Category(val name: String, val keywords: List<String>, val symbol: String = "", val color: String = "")
-data class SavedLink(
-    val url: String, val title: String, val description: String,
-    val categories: List<String>, val addedAt: Long = System.currentTimeMillis(), val pinned: Boolean = false, val note:String="", val labels:List<String> = emptyList(), val trained:Boolean=false
-)
-
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
