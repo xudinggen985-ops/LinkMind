@@ -859,11 +859,13 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                             if(!compact){
                             ImmersiveText(if(detail)link.url else link.url.hostName().removePrefix("www.").ifBlank {link.url},query=searchText,style=MaterialTheme.typography.bodySmall,maxLines=if(detail)3 else 1,overflow=TextOverflow.Ellipsis)
                             if (link.description.isNotBlank() && (detail || expanded)) ImmersiveText(link.description, query=searchText, style = MaterialTheme.typography.bodySmall, maxLines = if (density == "detail") 8 else 2)
-                            val scores = remember(link,categories,detail) { if(detail) matches(link.title, link.description, link.url, categories) else emptyList() }
+                            val scores = if (detail && expanded) remember(link, categories) {
+                                matches(link.title, link.description, link.url, categories)
+                            } else emptyList()
                             if((detail||expanded) && link.labels.isNotEmpty()) ImmersiveText(link.labels.joinToString("  ") { "#$it" },style=MaterialTheme.typography.labelSmall)
                             if(link.note.isNotBlank() && (link.url in showingScores || density=="detail")) ImmersiveText(link.note,query=searchText,style=MaterialTheme.typography.bodyMedium)
                             if (detail) TextButton(onClick = { showingScores = if (link.url in showingScores) showingScores - link.url else showingScores + link.url }) {
-                                ImmersiveText(t("匹配依据 · ${scores.size} 类", "Matches · ${scores.size} categories"))
+                                ImmersiveText(if (expanded) t("匹配依据 · ${scores.size} 类", "Matches · ${scores.size} categories") else t("匹配依据", "Matches"))
                             }
                             AnimatedVisibility(detail && expanded) {
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1020,7 +1022,7 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                         easterPrefs.edit().putInt("version_taps", 0).apply()
                         showAnniversary = true
                     }
-                }) { Text("V2.0.2") }
+                }) { Text("V2.0.3") }
                 AnimatedVisibility(versionMessage) {
                     Text(t("这里什么都没有", "There is nothing here."), style = MaterialTheme.typography.bodySmall)
                 }
@@ -1277,7 +1279,8 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                     "V1.9 · Clarity" to t("明晰：重构卡片与设置，加入可搜索手册、离线词库和自动网址检测。","Simpler cards and settings, searchable help, offline vocabulary and automatic link checks."),
                     "V2.0" to t("优化壁纸、交互动效、界面层次、本地分类推荐与网址状态标记；启用黑猫图标。","Wallpaper, motion, layout, local classification suggestions, link status and the black cat icon."),
                     "V2.0.1" to t("启动时预先加载壁纸与亮度分析，避免默认背景闪现；完善桌面图标资源。","Prepare wallpaper and contrast before the first frame; improve launcher icon resources."),
-                    "V2.0.2" to t("减少首页快速滑动时的壁纸对比度计算与按钮布局变化。","Reduce wallpaper contrast calculation and button re-layout during fast scrolling.")
+                    "V2.0.2" to t("减少首页快速滑动时的壁纸对比度计算与按钮布局变化。","Reduce wallpaper contrast calculation and button re-layout during fast scrolling."),
+                    "V2.0.3" to t("滑动时优先显示缓存图标，停稳后补载；展开详细卡片时再计算匹配依据。","Use cached icons while scrolling, fetch missing icons at rest, and calculate match details when expanded.")
                 ).asReversed().forEach { (v, description) ->
                     Text("●  "+v, color = readableAccent, style = MaterialTheme.typography.titleMedium)
                     Row(Modifier.height(IntrinsicSize.Min)) { Box(Modifier.width(2.dp).fillMaxHeight().background(readableAccent)); Text(description,Modifier.padding(start=12.dp),style=MaterialTheme.typography.bodyMedium) }

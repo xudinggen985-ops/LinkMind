@@ -1,6 +1,7 @@
 package com.linkmind.app
 
 import android.graphics.BitmapFactory
+import android.os.SystemClock
 import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -19,6 +20,9 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.net.URL
 import java.util.Locale
@@ -67,6 +71,43 @@ fun HsvPicker(hex: String, onChange: (String) -> Unit, en: Boolean) {
 
 // Request only the chosen website's origin; avoid sending bookmark paths to external favicon services.
 private val faviconCache = LruCache<String, ImageBitmap>(64)
+private val iconRetryAfter = LruCache<String, Long>(128)
+private const val ICON_RETRY_MS = 5 * 60_000L
+// The same origin always uses the same lock. At most four fetches can run at once.
+private val iconLocks = Array(4) { Mutex() }
+
+private fun fetchWebsiteIcon(origin: String): ImageBitmap? {
+    val connection = URL(origin).openConnection() as java.net.HttpURLConnection
+    try {
+        connection.connectTimeout = 2500
+        connection.readTimeout = 2500
+        connection.instanceFollowRedirects = false
+        if (connection.responseCode !in 200..299) return null
+        val bytes = connection.inputStream.use { stream ->
+            val out = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(4096)
+            while (true) {
+                val count = stream.read(buffer)
+                if (count < 0) break
+                if (out.size() + count > 262144) return null
+                out.write(buffer, 0, count)
+            }
+            out.toByteArray()
+        }
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+        if (options.outWidth !in 1..512 || options.outHeight !in 1..512) return null
+        options.inJustDecodeBounds = false
+        options.inSampleSize = 1
+        while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize > 128) {
+            options.inSampleSize *= 2
+        }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.asImageBitmap()
+    } finally {
+        connection.disconnect()
+    }
+}
+
 @Composable
 fun WebsiteIcon(url: String) {
     val origin = remember(url) {
@@ -76,25 +117,25 @@ fun WebsiteIcon(url: String) {
             URL("https", u.host, u.port, "/favicon.ico").toString()
         }.getOrNull()
     }
-    val icon by produceState<ImageBitmap?>(null, origin) {
-        value = origin?.let { key -> faviconCache.get(key) ?: withContext(Dispatchers.IO) {
-            runCatching {
-                val conn = URL(key).openConnection() as java.net.HttpURLConnection
-                try {
-                    conn.connectTimeout = 2500; conn.readTimeout = 2500; conn.instanceFollowRedirects = false
-                    val bytes = conn.inputStream.use { stream ->
-                        val out = java.io.ByteArrayOutputStream()
-                        val buf = ByteArray(4096)
-                        while (true) { val n = stream.read(buf); if (n < 0) break; if (out.size() + n > 262144) error("Icon too large"); out.write(buf, 0, n) }
-                        out.toByteArray()
-                    }
-                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-                    if (bounds.outWidth !in 1..512 || bounds.outHeight !in 1..512) null
-                    else BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-                } finally { conn.disconnect() }
-            }.getOrNull()
-        }?.also { faviconCache.put(key, it) } }
+    val scroll = LocalWallpaperList.current
+    var icon by remember(origin) { mutableStateOf(origin?.let { faviconCache.get(it) }) }
+    LaunchedEffect(origin, scroll) {
+        val key = origin ?: return@LaunchedEffect
+        if (icon != null) return@LaunchedEffect
+        val lock = iconLocks[Math.floorMod(key.hashCode(), iconLocks.size)]
+        lock.withLock {
+            faviconCache.get(key)?.let { icon = it; return@withLock }
+            if ((iconRetryAfter.get(key) ?: 0L) > SystemClock.elapsedRealtime()) return@withLock
+            if (scroll != null && scroll.isScrollInProgress) {
+                snapshotFlow { scroll.isScrollInProgress }.first { scrolling -> !scrolling }
+            }
+            icon = withContext(Dispatchers.IO) {
+                val bitmap = try { fetchWebsiteIcon(key) } catch (_: Exception) { null }
+                if (bitmap == null) iconRetryAfter.put(key, SystemClock.elapsedRealtime() + ICON_RETRY_MS)
+                else faviconCache.put(key, bitmap)
+                bitmap
+            }
+        }
     }
     Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surface), contentAlignment = Alignment.Center) {
         val bitmap = icon

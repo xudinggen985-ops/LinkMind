@@ -32,14 +32,24 @@ jobs:
       - name: Verify APK signature
         run: '"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk'
       - name: Name installable APK
-        run: mv app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/LinkMind-V2.0.2.apk
+        run: mv app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/LinkMind-V2.0.3.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: LinkMind-V2.0.2
+          name: LinkMind-V2.0.3
           if-no-files-found: error
-          path: app/build/outputs/apk/release/LinkMind-V2.0.2.apk
-
-
-
-
-
+          path: app/build/outputs/apk/release/LinkMind-V2.0.3.apk
+  preview:
+    if: github.ref == 'refs/heads/release/v2.0.3-scroll' && github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: LinkMind-V2.0.3
+      - name: Publish tested preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v2.0.3 LinkMind-V2.0.3.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "LinkMind V2.0.3" --notes "优化收藏列表快速滑动时的图标加载与匹配依据计算。"

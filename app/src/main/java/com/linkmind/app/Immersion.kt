@@ -169,11 +169,17 @@ fun ImmersiveText(
     val strength = LocalImmersion.current.strength
     val outline = opposing != Color.Unspecified
     val px = with(LocalDensity.current) { (0.6f + 1.4f * strength).dp.toPx() }
+    val textColor = if (ink == Color.Unspecified) LocalContentColor.current else ink
+    val textStyle = if (outline) style.copy(shadow = Shadow(opposing.copy(alpha = strength), Offset.Zero, px)) else style
+    if (query.isBlank()) {
+        Text(text, modifier = modifier, color = textColor, style = textStyle, maxLines = maxLines, overflow = overflow)
+        return
+    }
     val highlight=MaterialTheme.colorScheme.primary.copy(alpha=.32f)
     val label=remember(text,query,highlight) {
         androidx.compose.ui.text.buildAnnotatedString {
             append(text)
-            if(query.isNotBlank()) for(raw in query.split(" ").take(16)) {
+            for(raw in query.split(" ").take(16)) {
                 val q=raw.trimStart('#','@')
                 if(q.isEmpty()) continue
                 var at=text.indexOf(q,ignoreCase=true)
@@ -184,8 +190,7 @@ fun ImmersiveText(
             }
         }
     }
-    Text(label, modifier = modifier, color = if (ink == Color.Unspecified) LocalContentColor.current else ink,
-        style = if (outline) style.copy(shadow = Shadow(opposing.copy(alpha = strength), Offset.Zero, px)) else style,
+    Text(label, modifier = modifier, color = textColor, style = textStyle,
         maxLines = maxLines, overflow = overflow)
 }
 

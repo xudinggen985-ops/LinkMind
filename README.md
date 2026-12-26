@@ -59,6 +59,8 @@ These are debug builds. Export a backup before switching versions. Signing keys 
 
 ## 开发历程 · Release history
 
+- **[v2.0.3](https://github.com/xudinggen985-ops/LinkMind/releases/tag/v2.0.3)**　列表停稳后加载缺失图标，同站点共用缓存，失败请求短暂冷却。详细卡片展开时计算匹配依据。 / Load missing icons at rest, reuse origin-level results and compute match details on expansion.
+
 - **v2.0.2**　减少快速滑动时的壁纸对比度计算和按钮布局变化 / Reduce wallpaper contrast and button layout work during fast scrolling.
 
 - **v2.0.1**　壁纸首帧加载与桌面图标兼容性修复 / First-frame wallpaper and launcher icon compatibility.
