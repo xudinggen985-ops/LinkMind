@@ -97,6 +97,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
@@ -258,7 +259,6 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
     var detailsLink by remember {mutableStateOf<SavedLink?>(null)}
     val health=siteChecks()
     val scroll=rememberLazyListState()
-    val expandedFab by remember {derivedStateOf { !scroll.canScrollBackward || !scroll.lastScrolledForward }}
     LaunchedEffect(Unit){withContext(Dispatchers.IO){scheduleHealth(context)}}
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     val checkUrls = remember(links) { links.map { it.url } }
@@ -713,9 +713,21 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
         }) { inSettings ->
         if (!inSettings) Scaffold(containerColor = Color.Transparent, snackbarHost = { SnackbarHost(snackbar) },
             floatingActionButton = {
-                if (layout == "A") ImmersiveRegion(tint = accent.copy(alpha = opacity), radius = 16) {
-                    TextButton(onClick = { feedback(); showAddDialog = true }, modifier = Modifier.padding(7.dp).pressBounce()) {
-                        Icon(Icons.Default.Add, t("添加网址","Add URL")); androidx.compose.animation.AnimatedVisibility(expandedFab){ImmersiveText(t(" 添加网址", " Add URL"))}
+                if (layout == "A") {
+                    var expandedFab by remember {
+                        mutableStateOf(!scroll.canScrollBackward || !scroll.lastScrolledForward)
+                    }
+                    LaunchedEffect(scroll) {
+                        snapshotFlow {
+                            if (scroll.isScrollInProgress) null
+                            else !scroll.canScrollBackward || !scroll.lastScrolledForward
+                        }.collect { expanded -> if (expanded != null) expandedFab = expanded }
+                    }
+                    ImmersiveRegion(tint = accent.copy(alpha = opacity), radius = 16) {
+                        TextButton(onClick = { feedback(); showAddDialog = true }, modifier = Modifier.padding(7.dp).pressBounce()) {
+                            Icon(Icons.Default.Add, t("添加网址", "Add URL"))
+                            AnimatedVisibility(expandedFab) { ImmersiveText(t(" 添加网址", " Add URL")) }
+                        }
                     }
                 }
             }, topBar = {
@@ -728,6 +740,7 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                     }
                 }
         }) { padding ->
+            CompositionLocalProvider(LocalWallpaperList provides scroll) {
             LazyColumn(state=scroll,
                 modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(if(density=="compact")6.dp else 10.dp), contentPadding = PaddingValues(top = 8.dp, bottom = 104.dp)
@@ -831,7 +844,7 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                         }
                     }
                 }
-                items(shown, key = { it.url }) { link ->
+                items(shown, key = { it.url }, contentType = { density }) { link ->
                     ImmersiveRegion(modifier = Modifier.animateItem().fillMaxWidth().combinedClickable(onClick = { if(density=="compact")visit(link) else showingScores = if (link.url in showingScores) showingScores - link.url else showingScores + link.url }, onLongClick = { feedback(); menuLink = link }), radius = 16, tint = scheme.surfaceContainer.copy(alpha = opacity)) {
                         val compact=density=="compact"
                         val detail=density=="detail"
@@ -881,6 +894,7 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                     }
                 }
                 
+            }
             }
         }
 
@@ -1006,7 +1020,7 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                         easterPrefs.edit().putInt("version_taps", 0).apply()
                         showAnniversary = true
                     }
-                }) { Text("V2.0.1") }
+                }) { Text("V2.0.2") }
                 AnimatedVisibility(versionMessage) {
                     Text(t("这里什么都没有", "There is nothing here."), style = MaterialTheme.typography.bodySmall)
                 }
@@ -1262,7 +1276,8 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                     "V1.8 · Flow" to t("流转：系统分享、去重、标签与备注、模糊搜索、本地学习、备份中心、星迹和分时问候","Share to save, duplicate review, notes, tags, fuzzy search, local learning, backups, milestones and greetings"),
                     "V1.9 · Clarity" to t("明晰：重构卡片与设置，加入可搜索手册、离线词库和自动网址检测。","Simpler cards and settings, searchable help, offline vocabulary and automatic link checks."),
                     "V2.0" to t("优化壁纸、交互动效、界面层次、本地分类推荐与网址状态标记；启用黑猫图标。","Wallpaper, motion, layout, local classification suggestions, link status and the black cat icon."),
-                    "V2.0.1" to t("启动时预先加载壁纸与亮度分析，避免默认背景闪现；完善桌面图标资源。","Prepare wallpaper and contrast before the first frame; improve launcher icon resources.")
+                    "V2.0.1" to t("启动时预先加载壁纸与亮度分析，避免默认背景闪现；完善桌面图标资源。","Prepare wallpaper and contrast before the first frame; improve launcher icon resources."),
+                    "V2.0.2" to t("减少首页快速滑动时的壁纸对比度计算与按钮布局变化。","Reduce wallpaper contrast calculation and button re-layout during fast scrolling.")
                 ).asReversed().forEach { (v, description) ->
                     Text("●  "+v, color = readableAccent, style = MaterialTheme.typography.titleMedium)
                     Row(Modifier.height(IntrinsicSize.Min)) { Box(Modifier.width(2.dp).fillMaxHeight().background(readableAccent)); Text(description,Modifier.padding(start=12.dp),style=MaterialTheme.typography.bodyMedium) }

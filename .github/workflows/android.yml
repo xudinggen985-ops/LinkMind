@@ -26,16 +26,18 @@ jobs:
             printf '%s' "$LINKMIND_DEBUG_KEYSTORE_B64" | base64 --decode > "$HOME/.android/debug.keystore"
             keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey >/dev/null
           else
-            echo "::warning::No persistent signing key configured; this debug build may not support in-place upgrades."
+            echo "::warning::No persistent signing key configured; this build may not support in-place upgrades."
           fi
-      - run: gradle :app:testDebugUnitTest :app:assembleDebug --stacktrace
+      - run: gradle :app:testDebugUnitTest :app:assembleRelease --stacktrace
       - name: Verify APK signature
-        run: '"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk'
+        run: '"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk'
+      - name: Name installable APK
+        run: mv app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/LinkMind-V2.0.2.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: LinkMind-V2.0.1
+          name: LinkMind-V2.0.2
           if-no-files-found: error
-          path: app/build/outputs/apk/debug/*.apk
+          path: app/build/outputs/apk/release/LinkMind-V2.0.2.apk
 
 
 

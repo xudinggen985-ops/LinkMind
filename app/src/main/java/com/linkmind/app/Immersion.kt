@@ -9,6 +9,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -24,6 +25,7 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
@@ -34,6 +36,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.flow.collect
 import kotlin.math.*
 
 /** A small spatial sample of the rendered bitmap; independent of global average brightness. */
@@ -66,12 +69,39 @@ data class ImmersionStyle(
     val strength: Float, val localShade: Float
 )
 val LocalImmersion = staticCompositionLocalOf { ImmersionStyle(null, IntSize.Zero, Color.Transparent, true, "auto", "both", .7f, .25f) }
+internal val LocalWallpaperList = staticCompositionLocalOf<LazyListState?> { null }
 val LocalInk = compositionLocalOf { Color.Unspecified }
 val LocalShadowInk = compositionLocalOf { Color.Unspecified }
 
 fun contrastInk(color: Color): Color = if (color.luminance() > .179f) Color.Black else Color.White
 fun ImmersionStyle.ink(background: Color, fallback: Color): Color =
     when (textMode) { "white" -> Color.White; "black" -> Color.Black; else -> if (auto) contrastInk(background) else fallback }
+
+private class RegionContrast(
+    private val style: ImmersionStyle,
+    private val tint: Color,
+    initial: Color,
+) {
+    var coordinates: LayoutCoordinates? = null
+    var ink by mutableStateOf(initial)
+        private set
+
+    private var lastCell: IntOffset? = null
+    private var lastBounds = IntSize.Zero
+    private val step = max(1, style.root.height / 30)
+
+    fun update() {
+        val layout = coordinates?.takeIf { it.isAttached } ?: return
+        val position = layout.positionInRoot()
+        val cell = IntOffset((position.x / step).toInt(), (position.y / step).toInt())
+        val bounds = layout.size
+        if (cell == lastCell && bounds == lastBounds) return
+        lastCell = cell
+        lastBounds = bounds
+        val background = style.samples!!.sample(position, bounds, style.root, style.overlay)
+        ink = contrastInk(tint.compositeOver(background))
+    }
+}
 
 /** Computes contrast against wallpaper pixels behind each actual region, after blending its own surface. */
 @Composable
@@ -87,24 +117,23 @@ fun ImmersiveRegion(
     val active = style.samples != null
     val tracking = active && style.auto && style.textMode == "auto" && tint.alpha < 1f
     val initial = if (active || tint.alpha > 0f) style.ink(tint.compositeOver(base.background), base.onSurface) else base.onSurface
-    // Store only the contrast decision in snapshot state. Movement alone never invalidates content.
-    val ink = remember(style, tint, initial) { mutableStateOf(initial) }
-    val track = if (!tracking) Modifier else remember(style, tint, ink) {
-        var last = IntOffset(Int.MIN_VALUE, Int.MIN_VALUE)
-        var bounds = IntSize.Zero
-        val step = max(1, style.root.height / 30)
-        Modifier.onGloballyPositioned { coordinates ->
-            val pos = coordinates.positionInRoot()
-            val cell = IntOffset((pos.x / step).toInt(), (pos.y / step).toInt())
-            if (last != cell || bounds != coordinates.size) {
-                last = cell
-                bounds = coordinates.size
-                val bg = style.samples!!.sample(pos, bounds, style.root, style.overlay)
-                ink.value = contrastInk(tint.compositeOver(bg))
+    val scroll = LocalWallpaperList.current
+    val tracker = if (tracking) remember(style, tint, initial) { RegionContrast(style, tint, initial) } else null
+    val track = if (tracker == null) Modifier else {
+        if (scroll != null) {
+            LaunchedEffect(scroll, tracker) {
+                snapshotFlow { scroll.isScrollInProgress }.collect { scrolling ->
+                    if (!scrolling) tracker.update()
+                }
             }
         }
+        Modifier.onGloballyPositioned { coordinates ->
+            tracker.coordinates = coordinates
+            // Keep the previous ink through dragging and fling; sample the final position at rest.
+            if (scroll?.isScrollInProgress != true) tracker.update()
+        }
     }
-    val foreground = ink.value
+    val foreground = tracker?.ink ?: initial
     val counter = if (foreground == Color.White) Color.Black else Color.White
     val shade = if (active && protect && style.protection in listOf("shade", "both")) {
         // Protection is local and fades as a card becomes opaque. Exact card opacity itself is unchanged.
@@ -116,7 +145,7 @@ fun ImmersiveRegion(
     val shadowEnabled = active && protect && style.protection in listOf("outline", "both") && style.strength > 0f
     val shape = RoundedCornerShape(radius.dp)
     Box(modifier.then(track).clip(shape)
-        .background(tint).background(shade)) {
+        .background(shade.compositeOver(tint))) {
         MaterialTheme(colorScheme = themed) {
             CompositionLocalProvider(LocalContentColor provides foreground,
                 LocalInk provides foreground, LocalShadowInk provides if (shadowEnabled) counter else Color.Unspecified) {

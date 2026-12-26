@@ -53,7 +53,13 @@ These are debug builds. Export a backup before switching versions. Signing keys 
 - 使用独立黑猫图标资源及位图回退，启动入口显式指定新图标。
 - 不迁移或删除收藏、设置及壁纸。 
 
+## V2.0.2
+- 首页快速滑动期间保留已有的壁纸文字配色，列表停稳后按卡片位置重新计算对比度。
+- 悬浮添加按钮在列表停稳后才改变尺寸。GitHub Actions 产出使用原有签名配置的非调试 APK。
+
 ## 开发历程 · Release history
+
+- **v2.0.2**　减少快速滑动时的壁纸对比度计算和按钮布局变化 / Reduce wallpaper contrast and button layout work during fast scrolling.
 
 - **v2.0.1**　壁纸首帧加载与桌面图标兼容性修复 / First-frame wallpaper and launcher icon compatibility.
 
