@@ -1,6 +1,7 @@
 package com.linkmind.app
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.saveable.rememberSaveable
 import android.content.Context
@@ -749,7 +750,7 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
         CompositionLocalProvider(LocalContentColor provides scheme.onBackground, LocalImmersion provides immersion) {
         Box(Modifier.fillMaxSize().onSizeChanged { rootSize = it }.background(MaterialTheme.colorScheme.background)) {
         AnimatedContent(targetState = showSettings, label = "navigation", transitionSpec = {
-             fadeIn(tween(150)) togetherWith fadeOut(tween(120))
+             linkMindPageMotion(forward = targetState)
          }) { inSettings ->
          if (!inSettings) Box(Modifier.fillMaxSize()) {
              if (imageMode == "full") displayWallpaper?.let { bg ->
@@ -759,19 +760,22 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
              Scaffold(containerColor = Color.Transparent, snackbarHost = { SnackbarHost(snackbar) },
              floatingActionButton = {
                 if (layout == "A") {
-                    // Stable size and opaque color avoid overlapping text and re-layout during fling.
+                    // Only the fixed control's drawing layer moves; the list and FAB layout stay native.
+                    val source = remember { MutableInteractionSource() }
                     FloatingActionButton(
                         onClick = { feedback(); showAddDialog = true },
+                        modifier = Modifier.linkMindPressMotion(source, scroll),
                         containerColor = accent, contentColor = readableOn(accent),
-                        shape = LinkMindPanelShape
+                        shape = LinkMindPanelShape,
+                        interactionSource = source
                     ) { Icon(Icons.Default.Add, t("添加网址", "Add URL")) }
                 }
             }, topBar = {
                 Box(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 3.dp)) {
                     MattePanel(Modifier.fillMaxWidth(), tint = homeCard) {
                         Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            ImmersiveText("LinkMind", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-                            IconButton(onClick = { showSettings = true }, modifier = Modifier) { Icon(Icons.Default.Settings, t("设置", "Settings")) }
+                            ImmersiveText("LinkMind", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f).linkMindScrollTitle(scroll))
+                            LinkMindMotionIconButton(onClick = { feedback(); showSettings = true }) { Icon(Icons.Default.Settings, t("设置", "Settings")) }
                         }
                     }
                 }
@@ -940,15 +944,19 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
              Box(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 3.dp)) {
                  MattePanel(Modifier.fillMaxWidth(), tint = scheme.surfaceContainer) {
                      Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                         IconButton(onClick = { if(page!=0)page=0 else showSettings = false }) { Icon(Icons.Default.ArrowBack, t("返回", "Back")) }
-                         Text((if(en)headingsEn else headings)[page], style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                         LinkMindMotionIconButton(onClick = { feedback(); if(page!=0)page=0 else showSettings = false }) { Icon(Icons.Default.ArrowBack, t("返回", "Back")) }
+                         AnimatedContent(targetState = page, modifier = Modifier.weight(1f), label = "settings title", transitionSpec = {
+                             linkMindPageMotion(forward = targetState != 0, compact = true)
+                         }) { titlePage ->
+                             Text((if(en)headingsEn else headings)[titlePage], style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                         }
                      }
                  }
              }
          }) { padding ->
              val indexScroll=rememberScrollState()
             AnimatedContent(page,label="settings page",transitionSpec={
-                 fadeIn(tween(150)) togetherWith fadeOut(tween(120))
+                 linkMindPageMotion(forward = targetState != 0)
              }){ section->
             Column(Modifier.fillMaxSize().padding(padding).verticalScroll(if(section==0)indexScroll else rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
             when(section){
@@ -1061,7 +1069,7 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                         easterPrefs.edit().putInt("version_taps", 0).apply()
                         showAnniversary = true
                     }
-                }) { Text("V2.0.4") }
+                }) { Text("V2.0.5") }
                 AnimatedVisibility(versionMessage) {
                     Text(t("这里什么都没有", "There is nothing here."), style = MaterialTheme.typography.bodySmall)
                 }
@@ -1341,7 +1349,8 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                     "V2.0.1" to t("启动时预先加载壁纸与亮度分析，避免默认背景闪现；完善桌面图标资源。","Prepare wallpaper and contrast before the first frame; improve launcher icon resources."),
                     "V2.0.2" to t("减少首页快速滑动时的壁纸对比度计算与按钮布局变化。","Reduce wallpaper contrast calculation and button re-layout during fast scrolling."),
                     "V2.0.3" to t("固定添加按钮、优化状态点；支持本机图片网址识别并确认导入。","Fixed add button and status dots; local image URL recognition with import review."),
-                    "V2.0.4" to t("恢复原生滚动，统一静态材质；支持网址断行、识别空格与缺失协议符号修复。","Native scrolling, unified static materials, and OCR recovery for line wraps, spaces and scheme punctuation.")
+                    "V2.0.4" to t("恢复原生滚动，统一静态材质；支持网址断行、识别空格与缺失协议符号修复。","Native scrolling, unified static materials, and OCR recovery for line wraps, spaces and scheme punctuation."),
+                    "V2.0.5" to t("方向性页面转场，标题联动与轻盈按钮回弹；保留原生滚动与固定布局。","Directional page transitions, responsive title and spring button feedback; native scrolling and stable layout retained.")
                 ).asReversed().forEach { (v, description) ->
                     Text("●  "+v, color = readableAccent, style = MaterialTheme.typography.titleMedium)
                     Row(Modifier.height(IntrinsicSize.Min)) { Box(Modifier.width(2.dp).fillMaxHeight().background(readableAccent)); Text(description,Modifier.padding(start=12.dp),style=MaterialTheme.typography.bodyMedium) }
