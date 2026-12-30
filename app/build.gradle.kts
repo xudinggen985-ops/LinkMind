@@ -10,8 +10,8 @@ android {
         applicationId = "com.linkmind.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 36
-        versionName = "2.0.5"
+        versionCode = 37
+        versionName = "2.0.6"
     }
     buildTypes {
         release {

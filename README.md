@@ -11,7 +11,7 @@ Save links from any Android app, organize them with your own rules and find them
 ![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-247052)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-65549a)
 
-**[下载 V2.0.5 APK](https://github.com/xudinggen985-ops/LinkMind/releases/download/v2.0.5-motion/LinkMind-V2.0.5.apk)** · [源码 ZIP](https://github.com/xudinggen985-ops/LinkMind/releases/download/v2.0.5-motion/LinkMind-V2.0.5-source.zip) · [SHA-256](https://github.com/xudinggen985-ops/LinkMind/releases/download/v2.0.5-motion/LinkMind-V2.0.5-SHA256SUMS.txt) · [全部版本](https://github.com/xudinggen985-ops/LinkMind/releases)
+**[下载 V2.0.6 APK](https://github.com/xudinggen985-ops/LinkMind/releases/download/v2.0.6-elastic/LinkMind-V2.0.6.apk)** · [源码 ZIP](https://github.com/xudinggen985-ops/LinkMind/releases/download/v2.0.6-elastic/LinkMind-V2.0.6-source.zip) · [SHA-256](https://github.com/xudinggen985-ops/LinkMind/releases/download/v2.0.6-elastic/LinkMind-V2.0.6-SHA256SUMS.txt) · [全部版本](https://github.com/xudinggen985-ops/LinkMind/releases)
 
 </div>
 
@@ -71,6 +71,11 @@ These are debug builds. Export a backup before switching versions. Signing keys 
 - 设置首页、子页及返回使用短距离方向性滑入滑出与淡入淡出。
 - 首页固定标题与添加按钮随滚动状态轻微收束、停稳后回弹，按钮与设置箭头使用原生按压交互。
 - 不改动原生列表滑动、布局、卡片数据和静态材质；不对滚动中的列表项逐个执行动画。
+
+## V2.0.6 · Elastic cards
+- 首页网址卡片根据滑动速度轻微拉伸，并在减速、停稳与端点拖动结束时弹性回位。
+- 单一共享弹簧仅更新可见卡片的绘制属性，限制总高度变化，保留原生拖动和惯性；系统关闭动画时禁用。
+- 保留 V2.0.5 转场、数据和材质。
 
 ## 开发历程 · Release history
 
