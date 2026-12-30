@@ -2,6 +2,8 @@ package com.linkmind.app
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListState
+import kotlinx.coroutines.flow.first
 import androidx.compose.foundation.shape.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -22,7 +24,7 @@ val headings=listOf("设置","使用说明与帮助","外观与布局","收藏�
 val headingsEn=listOf("Settings","Help & guide","Appearance","Saving & categories","Link health","Interaction","Word moments","Backups","Language","About LinkMind")
 @Composable fun SettingsIndex(en:Boolean,go:(Int)->Unit){
     val icons=listOf(Icons.Default.HelpOutline,Icons.Default.Palette,Icons.Default.Bookmarks,Icons.Default.Language,Icons.Default.AutoAwesome,Icons.Default.School,Icons.Default.Backup,Icons.Default.Translate,Icons.Default.Info)
-    val notes=if(en)listOf("Quick start, search, FAQ","Layout, cards, wallpaper and colors","Sharing, keywords and learning","Automatic checks and duplicates","Animation, haptics and greetings","Vocabulary, progress and cache","Export, restore and local snapshots","English","V2.0.2") else listOf("快速入门、功能说明、常见问题","布局、卡片、壁纸与配色","分享、关键词与自学习","自动检测与重复网址","动画、触觉反馈与问候","词库、学习进度与缓存","导出、恢复与本机快照","简体中文","V2.0.2")
+    val notes=if(en)listOf("Quick start, search, FAQ","Layout, cards, wallpaper and colors","Sharing, keywords and learning","Automatic checks and duplicates","Animation, haptics and greetings","Vocabulary, progress and cache","Export, restore and local snapshots","English","V2.0.3") else listOf("快速入门、功能说明、常见问题","布局、卡片、壁纸与配色","分享、关键词与自学习","自动检测与重复网址","动画、触觉反馈与问候","词库、学习进度与缓存","导出、恢复与本机快照","简体中文","V2.0.3")
     listOf(1..1,2..6,7..9).forEach { group->
         Surface(shape=RoundedCornerShape(20.dp),color=if(group.first==1) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer) {
             Column { group.forEach { n->
@@ -63,7 +65,7 @@ val headingsEn=listOf("Settings","Help & guide","Appearance","Saving & categorie
 }
 fun localized(value:String,en:Boolean)=if(en)when(value){"未分类"->"Uncategorized";"全部"->"All";else->value} else value
 fun reasonText(s:String,en:Boolean)=if(en)s else s.replace("Title","标题").replace("Description","网页简介").replace("URL","网址")
-@Composable fun siteChecks():Map<String,Check> {
+@Composable fun siteChecks(scroll:LazyListState? = null):Map<String,Check> {
     val ctx=LocalContext.current
     val prefs=remember {ctx.healthPrefs()}
     var tick by remember {mutableIntStateOf(0)}
@@ -74,7 +76,9 @@ fun reasonText(s:String,en:Boolean)=if(en)s else s.replace("Title","标题").rep
     }
     val checks by produceState<Map<String,Check>>(emptyMap(),tick){
         delay(120)
-        value=withContext(Dispatchers.IO){prefs.all.mapValues {decodeCheck(it.value as? String)}}
+        val next=withContext(Dispatchers.IO){prefs.all.mapValues {decodeCheck(it.value as? String)}}
+        if(scroll != null && scroll.isScrollInProgress) snapshotFlow { scroll.isScrollInProgress }.first { !it }
+        value=next
     }
     return checks
 }

@@ -263,8 +263,8 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
     var dots by remember {mutableStateOf(flow.getBoolean("dots",true))}
     var compactDots by remember {mutableStateOf(flow.getBoolean("compactDots",true))}
     var detailsLink by remember {mutableStateOf<SavedLink?>(null)}
-    val health=siteChecks()
     val scroll=rememberLazyListState()
+    val health=siteChecks(scroll)
     LaunchedEffect(Unit){withContext(Dispatchers.IO){scheduleHealth(context)}}
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     val checkUrls = remember(links) { links.map { it.url } }
@@ -909,7 +909,7 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                     }
                 }
                 items(shown, key = { it.url }, contentType = { density }) { link ->
-                    ImmersiveRegion(modifier = Modifier.fillMaxWidth().combinedClickable(onClick = { if(density=="compact")visit(link) else showingScores = if (link.url in showingScores) showingScores - link.url else showingScores + link.url }, onLongClick = { feedback(); menuLink = link }), radius = 16, tint = scheme.surfaceContainer.copy(alpha = opacity), trackPosition = false) {
+                    ImmersiveRegion(modifier = Modifier.fillMaxWidth().combinedClickable(onClick = { if(density=="compact")visit(link) else showingScores = if (link.url in showingScores) showingScores - link.url else showingScores + link.url }, onLongClick = { feedback(); menuLink = link }), radius = 16, tint = scheme.surfaceContainer.copy(alpha = opacity), trackPosition = density != "compact") {
                         val compact=density=="compact"
                         val detail=density=="detail"
                         val expanded=link.url in showingScores

@@ -129,12 +129,14 @@ fun WebsiteIcon(url: String) {
             if (scroll != null && scroll.isScrollInProgress) {
                 snapshotFlow { scroll.isScrollInProgress }.first { scrolling -> !scrolling }
             }
-            icon = withContext(Dispatchers.IO) {
+            val fetched = withContext(Dispatchers.IO) {
                 val bitmap = try { fetchWebsiteIcon(key) } catch (_: Exception) { null }
                 if (bitmap == null) iconRetryAfter.put(key, SystemClock.elapsedRealtime() + ICON_RETRY_MS)
                 else faviconCache.put(key, bitmap)
                 bitmap
             }
+            if(scroll != null && scroll.isScrollInProgress) snapshotFlow { scroll.isScrollInProgress }.first { !it }
+            icon = fetched
         }
     }
     Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surface), contentAlignment = Alignment.Center) {

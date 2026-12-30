@@ -7,7 +7,7 @@ import java.util.Locale
 internal fun extractImageUrls(text: String): List<String> {
     val cleaned = text.replace('：', ':').replace('／', '/').replace('．', '.')
         .replace(Regex("""(?i)\b(https?)\s*:\s*/\s*/\s*""")) { it.groupValues[1] + "://" }
-    val candidates = Regex("""(?i)(?<![A-Za-z0-9_@./:-])(?:https?://[A-Za-z0-9.-]+(?::[0-9]{1,5})?|(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+(?:xn--[A-Za-z0-9-]+|[A-Za-z]{2,63})(?::[0-9]{1,5})?)(?:[/?#][A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=%-]*)?""")
+    val candidates = Regex("""(?i)(?<![A-Za-z0-9_@./-])(?:https?://[A-Za-z0-9.-]+(?::[0-9]{1,5})?|(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+(?:xn--[A-Za-z0-9-]+|[A-Za-z]{2,63})(?::[0-9]{1,5})?)(?:[/?#][A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=%-]*)?""")
     val found = linkedMapOf<String, String>()
     for (match in candidates.findAll(cleaned)) {
         // Don't take a prefix of a malformed hostname or email.
