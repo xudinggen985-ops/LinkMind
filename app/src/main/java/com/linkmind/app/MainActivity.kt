@@ -13,7 +13,6 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.platform.LocalConfiguration
@@ -31,6 +30,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalOverscrollConfiguration
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FileUpload
@@ -45,20 +46,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.MutatePriority
-import androidx.compose.foundation.gestures.stopScroll
-import androidx.compose.ui.input.pointer.PointerEventPass
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.CancellationException
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
@@ -68,7 +56,6 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -77,7 +64,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.layout.ContentScale
 import java.io.File
 import android.net.Uri
@@ -225,19 +211,6 @@ private fun parseBookmarkHtml(html: String): List<Pair<String, String>> {
     return output.map { it.key to it.value }
 }
 
-@Composable
-private fun Modifier.pressBounce(): Modifier {
-    var pressed by remember { mutableStateOf(false) }
-    val scale = animateFloatAsState(if (pressed) 0.97f else 1f,
-        spring(dampingRatio = 0.86f, stiffness = 650f), label = "press")
-    return this.graphicsLayer { scaleX = scale.value; scaleY = scale.value }.pointerInput(Unit) {
-        awaitEachGesture {
-            awaitFirstDown(requireUnconsumed = false)
-            pressed = true
-            try { waitForUpOrCancellation() } finally { pressed = false }
-        }
-    }
-}
 
 private fun readableOn(color: Color): Color =
     if (color.luminance() > 0.179f) Color.Black else Color.White
@@ -734,18 +707,29 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
         else -> mode == "dark" || (mode == "system" && systemDark)
     }
     val rawAccent = runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(Color(0xFF4263EB))
-    val accent by animateColorAsState(rawAccent, label = "accent")
-    val baseScheme = if (dark) darkColorScheme() else lightColorScheme()
-    // Keep the user's exact RGB hue on surfaces and buttons; only foreground text adapts.
-    val surface by animateColorAsState(baseScheme.surface, label = "surface")
-    val scheme = baseScheme.copy(primary = accent, onPrimary = readableOn(accent),
-        primaryContainer = accent, onPrimaryContainer = readableOn(accent), surface = surface,
-        secondaryContainer = accent.copy(alpha = 0.18f), onSecondaryContainer = baseScheme.onSurface)
-    val readableAccent = if (dark && accent.luminance() < 0.30f) baseScheme.onSurface
-        else if (!dark && accent.luminance() > 0.18f) baseScheme.onSurface else accent
+    val accent = rawAccent
+    val scheme = remember(dark, accent) { linkMindScheme(dark, accent) }
+    val homeCard = remember(scheme, fullImage, opacity, protection, outlineStrength, localShade) {
+        homePanelFill(scheme, fullImage, opacity, protection, outlineStrength, localShade)
+    }
+    // Pre-render optional blur once; no live effect in the scroll hierarchy.
+    val renderedWallpaper by produceState<Pair<ImageBitmap?, ImageBitmap?>>(bitmap to bitmap, bitmap, blur) {
+        val original = bitmap
+        value = original to original
+        if (original != null && blur > .1f) {
+            kotlinx.coroutines.delay(120)
+            val rendered = withContext(Dispatchers.Default) { runCatching { staticWallpaper(original, blur) }.getOrDefault(original) }
+            value = original to rendered
+        }
+    }
+    val displayWallpaper = if (blur > .1f && renderedWallpaper.first === bitmap) renderedWallpaper.second else bitmap
+    val readableAccent = if (dark && accent.luminance() < 0.30f) scheme.onSurface
+        else if (!dark && accent.luminance() > 0.18f) scheme.onSurface else accent
     val overlay = (if (dark) Color.Black else Color.White).copy(alpha = scrim)
     val immersion = remember(samples, rootSize, overlay, autoContrast, textMode, protection, outlineStrength, localShade) { ImmersionStyle(samples, rootSize, overlay, autoContrast, textMode, protection, outlineStrength, localShade) }
-    val topBackground = samples?.sample(androidx.compose.ui.geometry.Offset.Zero, IntSize(rootSize.width, (rootSize.height * .08f).toInt()), rootSize, overlay)
+    val topBackground = remember(samples, rootSize, overlay) {
+        samples?.sample(androidx.compose.ui.geometry.Offset.Zero, IntSize(rootSize.width, (rootSize.height * .08f).toInt()), rootSize, overlay)
+    }
     val statusInk = if (!showSettings && topBackground != null) immersion.ink(topBackground, scheme.onBackground) else scheme.onBackground
     val activity = context as? androidx.activity.ComponentActivity
     SideEffect {
@@ -761,64 +745,51 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
         if(query.isNotEmpty()) kotlinx.coroutines.delay(90)
         value=withContext(Dispatchers.Default){ searchLinks(data,query,filter) }
     }
-    MaterialTheme(colorScheme = scheme) {
+    MaterialTheme(colorScheme = scheme, shapes = LinkMindShapes) {
         CompositionLocalProvider(LocalContentColor provides scheme.onBackground, LocalImmersion provides immersion) {
         Box(Modifier.fillMaxSize().onSizeChanged { rootSize = it }.background(MaterialTheme.colorScheme.background)) {
-        if (imageMode == "full") bitmap?.let { bg ->
-            Image(bg, null, Modifier.fillMaxSize().blur(blur.dp), contentScale = ContentScale.Crop)
-            Box(Modifier.fillMaxSize().background(overlay))
-        }
         AnimatedContent(targetState = showSettings, label = "navigation", transitionSpec = {
-            val direction = if (targetState) 1 else -1
-            (slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { it * direction / 8 } + fadeIn(tween(200))) togetherWith
-                (slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { -it * direction / 12 } + fadeOut(tween(140)))
-        }) { inSettings ->
-        if (!inSettings) Scaffold(containerColor = Color.Transparent, snackbarHost = { SnackbarHost(snackbar) },
-            floatingActionButton = {
+             fadeIn(tween(150)) togetherWith fadeOut(tween(120))
+         }) { inSettings ->
+         if (!inSettings) Box(Modifier.fillMaxSize()) {
+             if (imageMode == "full") displayWallpaper?.let { bg ->
+                 Image(bg, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                 Box(Modifier.fillMaxSize().background(overlay))
+             }
+             Scaffold(containerColor = Color.Transparent, snackbarHost = { SnackbarHost(snackbar) },
+             floatingActionButton = {
                 if (layout == "A") {
                     // Stable size and opaque color avoid overlapping text and re-layout during fling.
                     FloatingActionButton(
                         onClick = { feedback(); showAddDialog = true },
                         containerColor = accent, contentColor = readableOn(accent),
-                        shape = RoundedCornerShape(18.dp)
+                        shape = LinkMindPanelShape
                     ) { Icon(Icons.Default.Add, t("添加网址", "Add URL")) }
                 }
             }, topBar = {
                 Box(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 3.dp)) {
-                    ImmersiveRegion(Modifier.fillMaxWidth(), tint = if (fullImage) Color.Transparent else scheme.surface.copy(alpha = opacity), radius = 14) {
+                    MattePanel(Modifier.fillMaxWidth(), tint = homeCard) {
                         Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             ImmersiveText("LinkMind", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-                            IconButton(onClick = { showSettings = true }, modifier = Modifier.pressBounce()) { Icon(Icons.Default.Settings, t("设置", "Settings")) }
+                            IconButton(onClick = { showSettings = true }, modifier = Modifier) { Icon(Icons.Default.Settings, t("设置", "Settings")) }
                         }
                     }
                 }
         }) { padding ->
-            CompositionLocalProvider(LocalWallpaperList provides scroll) {
-            LazyColumn(state=scroll,
-                modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)
-                    .pointerInput(scroll) {
-                        // Stop inertial motion on a fresh touch without consuming the pointer.
-                        coroutineScope {
-                            awaitEachGesture {
-                                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                                if (scroll.isScrollInProgress) launch(start = CoroutineStart.UNDISPATCHED) {
-                                    scroll.stopScroll(MutatePriority.UserInput)
-                                }
-                            }
-                        }
-                    },
-                verticalArrangement = Arrangement.spacedBy(if(density=="compact")6.dp else 10.dp), contentPadding = PaddingValues(top = 8.dp, bottom = 104.dp)
+            // Use Compose's own drag/fling arbitration. No custom pointer interception or
+            // elastic stretching at the ends, especially distracting on a short list.
+            CompositionLocalProvider(LocalWallpaperList provides scroll, LocalOverscrollConfiguration provides null) {
+            LazyColumn(state = scroll,
+                modifier = Modifier.fillMaxSize().padding(padding),
+                verticalArrangement = Arrangement.spacedBy(if (density == "compact") 7.dp else 10.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 100.dp)
             ) {
-                item {
-                    AnimatedVisibility(imageMode == "cover" && bitmap != null) {
-                        Crossfade(bitmap, label = "cover") { cover ->
-                            if (cover != null) Image(cover, null, Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(16.dp)).blur(blur.dp), contentScale = ContentScale.Crop)
-                        }
-                    }
+                if (imageMode == "cover" && displayWallpaper != null) item(key = "cover") {
+                    Image(displayWallpaper!!, null, Modifier.fillMaxWidth().height(180.dp).clip(LinkMindPanelShape), contentScale = ContentScale.Crop)
                 }
                 item {
                     if (layout == "B") {
-                        ImmersiveRegion(Modifier.fillMaxWidth(), tint = accent.copy(alpha = opacity), radius = 20) {
+                        MattePanel(Modifier.fillMaxWidth(), tint = homeCard) {
                             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                 ImmersiveText(t("资源库", "Library"), style = MaterialTheme.typography.labelLarge)
                                 ImmersiveText(links.size.toString(), style = MaterialTheme.typography.displaySmall)
@@ -840,7 +811,7 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                             }
                         }
                     } else {
-                        ImmersiveRegion(Modifier.fillMaxWidth(), radius = 14) {
+                        MattePanel(Modifier.fillMaxWidth(), tint = homeCard) {
                             Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 ImmersiveText(t("我的收藏", "My bookmarks"), style = MaterialTheme.typography.headlineMedium)
                                 ImmersiveText(t("${links.size} 个网址 · ${categories.size} 个分类", "${links.size} bookmarks · ${categories.size} categories"),
@@ -848,12 +819,12 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                             }
                         }
                     }
-                    if (importStatus.isNotBlank()) ImmersiveRegion(tint = scheme.surface.copy(alpha = opacity)) { ImmersiveText(importStatus, Modifier.padding(8.dp), style = MaterialTheme.typography.bodySmall) }
+                    if (importStatus.isNotBlank()) MattePanel(tint = homeCard) { ImmersiveText(importStatus, Modifier.padding(8.dp), style = MaterialTheme.typography.bodySmall) }
                     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    if (!showAddDialog && status.isNotBlank() && !status.startsWith("添加网址，")) ImmersiveRegion(tint = scheme.surface.copy(alpha = opacity)) { ImmersiveText(status, Modifier.padding(8.dp), style = MaterialTheme.typography.bodySmall) }
+                    if (!showAddDialog && status.isNotBlank() && !status.startsWith("添加网址，")) MattePanel(tint = homeCard) { ImmersiveText(status, Modifier.padding(8.dp), style = MaterialTheme.typography.bodySmall) }
                 }
                 item {
-                    ImmersiveRegion(Modifier.fillMaxWidth(), radius = 12) {
+                    MattePanel(Modifier.fillMaxWidth(), tint = homeCard) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             ImmersiveText(t("分类", "Collections"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                             TextButton(onClick = { feedback(); showCategoryEditor = true }) {
@@ -863,7 +834,7 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                     }
                 }
                 item {
-                    ImmersiveRegion(Modifier.fillMaxWidth(), tint = scheme.surface.copy(alpha = opacity), radius = 16) {
+                    MattePanel(Modifier.fillMaxWidth(), tint = homeCard) {
                         TextField(searchText, { searchText = it }, modifier = Modifier.fillMaxWidth().onFocusChanged { searchActive=it.isFocused },
                             placeholder = { ImmersiveText(t("搜索收藏", "Search bookmarks")) }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true,
                             trailingIcon = { if (searchText.isNotEmpty()) IconButton({ searchText = "" }) { Icon(androidx.compose.material.icons.Icons.Default.Close, t("清空搜索","Clear search")) } },
@@ -872,7 +843,7 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                     }
                 }
                 if(searchActive && searchText.isBlank() && (recentTerms.isNotEmpty() || recentVisits.isNotEmpty())) item {
-                    Surface(shape=RoundedCornerShape(14.dp)) {
+                    MattePanel(Modifier.fillMaxWidth(), tint = homeCard) {
                         Column(Modifier.padding(10.dp)) {
                             Text(t("本次搜索与访问","Searches and visits this session"),style=MaterialTheme.typography.labelMedium)
                             FlowRow { recentTerms.forEach { term->TextButton({searchText=term}){Text(term,maxLines=1)} } }
@@ -882,10 +853,10 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                     }
                 }
                 item {
-                    ImmersiveRegion(Modifier.fillMaxWidth(), tint = scheme.surface.copy(alpha = opacity), radius = 16) {
-                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        (listOf("全部") + categories.map { it.name } + listOf("未分类")).distinct().forEach { name ->
-                            FilterChip(selected = selectedCategory == name, onClick = { selectedCategory = name; feedback() }, modifier = Modifier.pressBounce(), label = {
+                    MattePanel(Modifier.fillMaxWidth(), tint = homeCard) {
+                    LazyRow(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                         items((listOf("全部") + categories.map { it.name } + listOf("未分类")).distinct(), key = { it }) { name ->
+                            FilterChip(selected = selectedCategory == name, onClick = { selectedCategory = name; feedback() }, label = {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     val category = categories.find { it.name == name }
                                     category?.color?.takeIf { Regex("#[0-9a-fA-F]{6}").matches(it) }?.let { shade ->
@@ -900,7 +871,7 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                 }
                 val shown = results
                 if (shown.isEmpty()) item {
-                    ImmersiveRegion(Modifier.fillMaxWidth(), radius = 18) {
+                    MattePanel(Modifier.fillMaxWidth(), tint = homeCard) {
                         Column(Modifier.fillMaxWidth().padding(vertical = 20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Icon(Icons.Default.Bookmarks, null, Modifier.size(44.dp))
                             ImmersiveText(if (links.isEmpty()) t("收藏从这里开始", "Your collection starts here") else t("没有匹配的收藏", "No matching bookmarks"), style = MaterialTheme.typography.titleMedium)
@@ -909,7 +880,7 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                     }
                 }
                 items(shown, key = { it.url }, contentType = { density }) { link ->
-                    ImmersiveRegion(modifier = Modifier.fillMaxWidth().combinedClickable(onClick = { if(density=="compact")visit(link) else showingScores = if (link.url in showingScores) showingScores - link.url else showingScores + link.url }, onLongClick = { feedback(); menuLink = link }), radius = 16, tint = scheme.surfaceContainer.copy(alpha = opacity), trackPosition = density != "compact") {
+                    MattePanel(modifier = Modifier.fillMaxWidth().combinedClickable(onClick = { if(density=="compact")visit(link) else showingScores = if (link.url in showingScores) showingScores - link.url else showingScores + link.url }, onLongClick = { feedback(); menuLink = link }), tint = homeCard) {
                         val compact=density=="compact"
                         val detail=density=="detail"
                         val expanded=link.url in showingScores
@@ -964,17 +935,21 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
             }
         }
 
-        else Scaffold(topBar = {
-            TopAppBar(title = { Text((if(en)headingsEn else headings)[page]) }, navigationIcon = {
-                IconButton(onClick = { if(page!=0)page=0 else showSettings = false }) { Icon(Icons.Default.ArrowBack, t("返回", "Back")) }
-            })
-        }) { padding ->
-
-            val indexScroll=rememberScrollState()
+        }
+         else Scaffold(containerColor = scheme.background, topBar = {
+             Box(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 3.dp)) {
+                 MattePanel(Modifier.fillMaxWidth(), tint = scheme.surfaceContainer) {
+                     Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                         IconButton(onClick = { if(page!=0)page=0 else showSettings = false }) { Icon(Icons.Default.ArrowBack, t("返回", "Back")) }
+                         Text((if(en)headingsEn else headings)[page], style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                     }
+                 }
+             }
+         }) { padding ->
+             val indexScroll=rememberScrollState()
             AnimatedContent(page,label="settings page",transitionSpec={
-                val dir=if(targetState==0)-1 else 1
-                (slideInHorizontally(tween(230, easing=FastOutSlowInEasing)){it*dir/8}+fadeIn(tween(200))) togetherWith (slideOutHorizontally(tween(190)){-it*dir/12}+fadeOut(tween(130)))
-            }){ section->
+                 fadeIn(tween(150)) togetherWith fadeOut(tween(120))
+             }){ section->
             Column(Modifier.fillMaxSize().padding(padding).verticalScroll(if(section==0)indexScroll else rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
             when(section){
                 0->{
@@ -997,7 +972,7 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                     }
                 }
 
-                Surface(shape=RoundedCornerShape(16.dp),color=scheme.surfaceVariant.copy(alpha=opacity)){
+                Surface(shape=LinkMindPanelShape,color=homeCard){
                     Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){
                         Text("◉   LinkMind",style=MaterialTheme.typography.titleMedium)
                         if(density!="compact")Text(if(density=="detail")"https://example.org/links" else "example.org")
@@ -1010,7 +985,7 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                 }
                 }
                 Group(t("主题、壁纸与文字","Theme, wallpaper and text"),true){
-                OutlinedButton(onClick = { appearance = true }, modifier = Modifier.fillMaxWidth().pressBounce()) { Text(t("主题与外观", "Theme & appearance")) }
+                OutlinedButton(onClick = { appearance = true }, modifier = Modifier.fillMaxWidth()) { Text(t("主题与外观", "Theme & appearance")) }
                 }}
                 3->{
                 Group(t("系统分享","System sharing"),true,t("浏览器分享至 LinkMind。开启后，匹配明确的单个网址将直接保存。","Share from your browser. With fast saving enabled, a single clear match saves immediately.")){
@@ -1070,7 +1045,7 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                 OutlinedButton(onClick = {
                     language = if (en) "zh" else "en"
                     context.getSharedPreferences("linkmind", 0).edit().putString("language", language).apply()
-                }, modifier = Modifier.fillMaxWidth().pressBounce()) { Text(t("语言：简体中文", "Language: English")) }
+                }, modifier = Modifier.fillMaxWidth()) { Text(t("语言：简体中文", "Language: English")) }
                 }
                 9->{
                     Text("LinkMind",style=MaterialTheme.typography.headlineMedium)
@@ -1086,7 +1061,7 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                         easterPrefs.edit().putInt("version_taps", 0).apply()
                         showAnniversary = true
                     }
-                }) { Text("V2.0.3") }
+                }) { Text("V2.0.4") }
                 AnimatedVisibility(versionMessage) {
                     Text(t("这里什么都没有", "There is nothing here."), style = MaterialTheme.typography.bodySmall)
                 }
@@ -1158,7 +1133,7 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                         label = { Text(t("输入网址", "Enter URL")) }, placeholder = { Text("https://example.com") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), singleLine = true)
                     Button(onClick = { val raw = urlText; urlText = ""; showAddDialog = false; addOne(raw) },
-                        enabled = !busy && urlText.isNotBlank(), modifier = Modifier.fillMaxWidth().pressBounce()) {
+                        enabled = !busy && urlText.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
                         if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                         else Text(t("分析并添加网址", "Analyze & Add URL"))
                     }
@@ -1166,9 +1141,9 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                     OutlinedButton(enabled = !busy && !imageReading, onClick = { imagePicker.launch("image/*") },
                         modifier = Modifier.fillMaxWidth()) { Text(t("从图片识别网址", "Recognize URLs from image")) }
                     OutlinedButton(enabled = !busy, onClick = { showAddDialog = false; bookmarkPicker.launch(arrayOf("text/html", "text/*", "application/octet-stream")) },
-                        modifier = Modifier.fillMaxWidth().pressBounce()) { Text(t("导入浏览器收藏夹（HTML 文件）", "Import browser bookmarks (HTML)")) }
+                        modifier = Modifier.fillMaxWidth()) { Text(t("导入浏览器收藏夹（HTML 文件）", "Import browser bookmarks (HTML)")) }
                     if (importStatus.isNotBlank()) ImmersiveRegion(tint = scheme.surface.copy(alpha = opacity)) { ImmersiveText(importStatus, Modifier.padding(8.dp), style = MaterialTheme.typography.bodySmall) }
-                    TextButton(onClick = { showBatchInput = !showBatchInput }, modifier = Modifier.pressBounce()) {
+                    TextButton(onClick = { showBatchInput = !showBatchInput }, modifier = Modifier) {
                         Text(if (showBatchInput) t("收起批量导入", "Hide batch import") else t("批量导入多个网址", "Batch import URLs"))
                     }
                     AnimatedVisibility(showBatchInput) {
@@ -1212,8 +1187,8 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                             OutlinedButton(onClick = { imagePicker.launch("image/*") }, modifier = Modifier.fillMaxWidth()) {
                                 Text(t("重新选择图片", "Choose another image"))
                             }
-                            Text(t("识别在本机完成；确认后才尝试读取网页并分类。最多识别50个网址。",
-                                "Recognition is local; page reading and classification start after confirmation. Up to 50 URLs."),
+                            Text(t("识别在本机完成；会尝试修复空格、断行和协议符号。缺失的域名不会猜测，确认后才读取网页并分类。最多50个。",
+                                "Local recognition repairs spacing, line wraps and scheme punctuation. Missing domains are never guessed. Page reading starts only after confirmation. Up to 50 URLs."),
                                 style = MaterialTheme.typography.bodySmall)
                         }
                     }
@@ -1365,7 +1340,8 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                     "V2.0" to t("优化壁纸、交互动效、界面层次、本地分类推荐与网址状态标记；启用黑猫图标。","Wallpaper, motion, layout, local classification suggestions, link status and the black cat icon."),
                     "V2.0.1" to t("启动时预先加载壁纸与亮度分析，避免默认背景闪现；完善桌面图标资源。","Prepare wallpaper and contrast before the first frame; improve launcher icon resources."),
                     "V2.0.2" to t("减少首页快速滑动时的壁纸对比度计算与按钮布局变化。","Reduce wallpaper contrast calculation and button re-layout during fast scrolling."),
-                    "V2.0.3" to t("滑动可及时接管；固定添加按钮、优化卡片绘制和状态点；支持本机图片网址识别并确认导入。","Interruptible scrolling, fixed add button, leaner cards and status dots; local image URL recognition with import review.")
+                    "V2.0.3" to t("固定添加按钮、优化状态点；支持本机图片网址识别并确认导入。","Fixed add button and status dots; local image URL recognition with import review."),
+                    "V2.0.4" to t("恢复原生滚动，统一静态材质；支持网址断行、识别空格与缺失协议符号修复。","Native scrolling, unified static materials, and OCR recovery for line wraps, spaces and scheme punctuation.")
                 ).asReversed().forEach { (v, description) ->
                     Text("●  "+v, color = readableAccent, style = MaterialTheme.typography.titleMedium)
                     Row(Modifier.height(IntrinsicSize.Min)) { Box(Modifier.width(2.dp).fillMaxHeight().background(readableAccent)); Text(description,Modifier.padding(start=12.dp),style=MaterialTheme.typography.bodyMedium) }
@@ -1376,9 +1352,9 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
         if (appearance && cropSource == null) AlertDialog(containerColor = scheme.surface.copy(alpha = dialogOpacity), tonalElevation = 0.dp, onDismissRequest = { appearance = false }, title = { Text(t("外观设置", "Appearance")) }, text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.fillMaxWidth().height(92.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.background)) {
-                    bitmap?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-                    Surface(Modifier.padding(8.dp).fillMaxSize(), shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = opacity), contentColor = MaterialTheme.colorScheme.onSurfaceVariant) {
+                    displayWallpaper?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                    Surface(Modifier.padding(8.dp).fillMaxSize(), shape = LinkMindPanelShape,
+                        color = homePanelFill(scheme, displayWallpaper != null, opacity, protection, outlineStrength, localShade), contentColor = scheme.onSurface) {
                         Column(Modifier.padding(12.dp)) {
                             Text(t("实时卡片预览", "Live card preview"), style = MaterialTheme.typography.titleSmall)
                             Text(t("透明度 ${(opacity * 100).toInt()}%", "Opacity ${(opacity * 100).toInt()}%"))
@@ -1428,24 +1404,24 @@ Group(t("背景图片","Wallpaper")){
                 Slider(scrim, { scrim = it }, valueRange = 0f..0.85f)
                 Text(t("背景模糊", "Background blur") + " ${blur.toInt()} dp")
                 Slider(blur, { blur = it }, valueRange = 0f..30f)
-                if (android.os.Build.VERSION.SDK_INT < 31) Text(t("背景模糊需要 Android 12 或以上", "Blur requires Android 12 or later"))
+                Text(t("背景模糊在调整完成后生成静态图片，不参与滑动渲染。", "Blur is pre-rendered after adjustment, not during scrolling."), style = MaterialTheme.typography.bodySmall)
 }
 Group(t("透明度与文字保护","Opacity and text")){
                 Text(t("全局组件不透明度", "Global component opacity") + " ${(opacity * 100).toInt()}%")
                 Slider(opacity, { opacity = it }, valueRange = 0f..1f)
                 Text(t("弹窗不透明度", "Dialog opacity") + " ${(dialogOpacity * 100).toInt()}%")
                 Slider(dialogOpacity, { dialogOpacity = it }, valueRange = .2f..1f)
-                Text(t("局部文字保护", "Local text protection"), style = MaterialTheme.typography.titleMedium)
+                Text(t("静态文字保护", "Static text protection"), style = MaterialTheme.typography.titleMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("none" to t("关闭", "Off"), "outline" to t("轻量阴影", "Soft shadow"), "shade" to t("局部遮罩", "Local shade"), "both" to t("同时使用", "Both")).forEach { (v, label) ->
+                    listOf("none" to t("关闭", "Off"), "outline" to t("轻度补色", "Light tint"), "shade" to t("卡片保护", "Panel shade"), "both" to t("同时使用", "Both")).forEach { (v, label) ->
                         FilterChip(protection == v, { protection = v }, { Text(label) })
                     }
                 }
-                Text(t("阴影强度", "Shadow strength") + " ${(outlineStrength * 100).toInt()}%")
+                Text(t("补色强度", "Tint strength") + " ${(outlineStrength * 100).toInt()}%")
                 Slider(outlineStrength, { outlineStrength = it })
-                Text(t("局部遮罩强度", "Local shade strength") + " ${(localShade * 100).toInt()}%")
+                Text(t("卡片保护强度", "Panel shade strength") + " ${(localShade * 100).toInt()}%")
                 Slider(localShade, { localShade = it }, valueRange = 0f..0.8f)
-                Text(t("局部保护不改变全屏图片清晰度；关闭后将只保留自动黑白文字。", "Local protection leaves the wallpaper clear; turning it off keeps only automatic black/white text."), style = MaterialTheme.typography.bodySmall)
+                Text(t("文字保护直接混入单层卡片颜色，不使用逐条阴影。自动适配选择统一黑白文字。", "Text protection is blended into a single panel color with no per-row shadows. Auto contrast selects a consistent light or dark ink."), style = MaterialTheme.typography.bodySmall)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     ToneSwitch(autoContrast, { autoContrast = it }); Spacer(Modifier.width(8.dp))
                     Text(t("自动文字适配 · ${if (autoContrast) "已开启" else "已关闭"}", "Auto text contrast · ${if (autoContrast) "On" else "Off"}"))

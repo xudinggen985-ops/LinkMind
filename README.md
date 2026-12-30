@@ -62,6 +62,11 @@ These are debug builds. Export a backup before switching versions. Signing keys 
 - 新触摸可停止惯性滑动，精简卡片绘制，添加按钮使用固定不透明背景；分类切换为横向单行。
 - 紧凑模式只显示确认正常的绿色网址状态点，详细状态仍在网址管理中可见；手动检测允许重试待复查项目。
 
+## V2.0.4 · Unified materials
+- 首页恢复 Compose 原生滚动，关闭端点弹性拉伸；移除额外拖动拦截、逐条壁纸取色、文字阴影和按压缩放。
+- 首页与设置共用静态中性材质、圆角和配色；背景模糊预先生成，不参与滚动实时渲染。壁纸和已有偏好保留。
+- 图片网址识别扩展到常见 OCR 空格、断行、全角标点、缺失协议符号；不猜测缺失域名，确认后导入。
+
 ## 开发历程 · Release history
 
 - **[v2.0.3](https://github.com/xudinggen985-ops/LinkMind/releases/tag/v2.0.3)**　列表停稳后加载缺失图标，同站点共用缓存，失败请求短暂冷却。详细卡片展开时计算匹配依据。 / Load missing icons at rest, reuse origin-level results and compute match details on expansion.
