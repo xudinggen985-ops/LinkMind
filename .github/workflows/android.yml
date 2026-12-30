@@ -32,14 +32,14 @@ jobs:
       - name: Verify APK signature
         run: '"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk'
       - name: Name installable APK
-        run: mv app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/LinkMind-V2.0.8.apk
+        run: mv app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/LinkMind-V2.0.9.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: LinkMind-V2.0.8
+          name: LinkMind-V2.0.9
           if-no-files-found: error
-          path: app/build/outputs/apk/release/LinkMind-V2.0.8.apk
+          path: app/build/outputs/apk/release/LinkMind-V2.0.9.apk
   preview:
-    if: github.ref == 'refs/heads/release/v2.0.8-native-stretch' && github.event_name == 'push'
+    if: github.ref == 'refs/heads/release/v2.0.9-scroll-first' && github.event_name == 'push'
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -48,11 +48,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: LinkMind-V2.0.8
+          name: LinkMind-V2.0.9
       - name: Publish tested preview
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          git archive --format=zip --prefix=LinkMind-V2.0.8/ -o LinkMind-V2.0.8-source.zip HEAD
-          sha256sum LinkMind-V2.0.8.apk LinkMind-V2.0.8-source.zip > LinkMind-V2.0.8-SHA256SUMS.txt
-          gh release create v2.0.8-native-stretch LinkMind-V2.0.8.apk LinkMind-V2.0.8-source.zip LinkMind-V2.0.8-SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "LinkMind V2.0.8" --notes "恢复旧版原生边缘拉伸与回弹，保留跟手的列表与统一材质，撤去自制卡片弹性。"
+          git archive --format=zip --prefix=LinkMind-V2.0.9/ -o LinkMind-V2.0.9-source.zip HEAD
+          sha256sum LinkMind-V2.0.9.apk LinkMind-V2.0.9-source.zip > LinkMind-V2.0.9-SHA256SUMS.txt
+          gh release create v2.0.9-scroll-first LinkMind-V2.0.9.apk LinkMind-V2.0.9-source.zip LinkMind-V2.0.9-SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "LinkMind V2.0.9" --notes "原生拉伸与回弹保持不变；列表优先消费滑动和反向手势，边缘效果只处理剩余位移。"

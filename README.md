@@ -11,7 +11,7 @@ Save links from any Android app, organize them with your own rules and find them
 ![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-247052)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-65549a)
 
-**[下载 V2.0.8 APK](https://github.com/xudinggen985-ops/LinkMind/releases/download/v2.0.8-native-stretch/LinkMind-V2.0.8.apk)** · [源码 ZIP](https://github.com/xudinggen985-ops/LinkMind/releases/download/v2.0.8-native-stretch/LinkMind-V2.0.8-source.zip) · [SHA-256](https://github.com/xudinggen985-ops/LinkMind/releases/download/v2.0.8-native-stretch/LinkMind-V2.0.8-SHA256SUMS.txt) · [全部版本](https://github.com/xudinggen985-ops/LinkMind/releases)
+**[下载 V2.0.9 APK](https://github.com/xudinggen985-ops/LinkMind/releases/download/v2.0.9-scroll-first/LinkMind-V2.0.9.apk)** · [源码 ZIP](https://github.com/xudinggen985-ops/LinkMind/releases/download/v2.0.9-scroll-first/LinkMind-V2.0.9-source.zip) · [SHA-256](https://github.com/xudinggen985-ops/LinkMind/releases/download/v2.0.9-scroll-first/LinkMind-V2.0.9-SHA256SUMS.txt) · [全部版本](https://github.com/xudinggen985-ops/LinkMind/releases)
 
 </div>
 
@@ -76,6 +76,11 @@ These are debug builds. Export a backup before switching versions. Signing keys 
 - 以已确认跟手的 V2.0.5 为基础，恢复旧版 Compose/Android 原生列表端点拉伸与回弹。
 - 不使用 V2.0.6/V2.0.7 的自制卡片缩放与传播波，不恢复手势拦截或实时壁纸计算。
 - Android 12+ 的原生拉伸效果随设备系统实现；旧系统可能采用边缘光效。其他数据、OCR、材质与转场不变。
+
+## V2.0.9 · Scroll first
+- 升级 Compose 至 1.8.3，以使用公开的原生 OverscrollEffect。
+- 首页继续使用系统边缘拉伸渲染器；列表优先接收全部滑动位移与惯性速度，剩余量才交给边界效果。
+- 反向移动时原生拉伸可以独立复位，不再先从列表位移中扣除复位量。没有自制缩放或触摸拦截。
 
 ## 开发历程 · Release history
 
