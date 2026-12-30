@@ -110,12 +110,13 @@ fun ImmersiveRegion(
     tint: Color = Color.Transparent,
     radius: Int = 14,
     protect: Boolean = true,
+    trackPosition: Boolean = true,
     content: @Composable BoxScope.() -> Unit
 ) {
     val style = LocalImmersion.current
     val base = MaterialTheme.colorScheme
     val active = style.samples != null
-    val tracking = active && style.auto && style.textMode == "auto" && tint.alpha < 1f
+    val tracking = trackPosition && active && style.auto && style.textMode == "auto" && tint.alpha < 1f
     val initial = if (active || tint.alpha > 0f) style.ink(tint.compositeOver(base.background), base.onSurface) else base.onSurface
     val scroll = LocalWallpaperList.current
     val tracker = if (tracking) remember(style, tint, initial) { RegionContrast(style, tint, initial) } else null

@@ -154,7 +154,7 @@ private fun healthClient() = OkHttpClient.Builder().proxy(Proxy.NO_PROXY).follow
             }).build()
     
 /** A small foreground batch, with the same URL and DNS safeguards as scheduled checks. */
-suspend fun runForegroundChecks(context:Context, urls:List<String>) = withContext(Dispatchers.IO) {
+suspend fun runForegroundChecks(context:Context, urls:List<String>, includePending:Boolean = false) = withContext(Dispatchers.IO) {
     val settings=context.flowPrefs()
     if (!settings.getBoolean("check",true) || !settings.getBoolean("foregroundCheck",true)) return@withContext
     val connectivity=context.getSystemService(ConnectivityManager::class.java) ?: return@withContext
@@ -169,7 +169,7 @@ suspend fun runForegroundChecks(context:Context, urls:List<String>) = withContex
         val now=System.currentTimeMillis()
         val due=urls.distinct().mapNotNull { url ->
             val previous=decodeCheck(cache.getString(url,null))
-            if(previous.due(now,settings.getInt("interval",7))) url to previous else null
+            if(previous.due(now,settings.getInt("interval",7)) || (includePending && previous.state in setOf(SiteState.RETRY,SiteState.LIMITED,SiteState.UNSUPPORTED))) url to previous else null
         }.sortedBy { it.second.time }.take(20)
         val client=healthClient()
         val limited=mutableSetOf<String>()

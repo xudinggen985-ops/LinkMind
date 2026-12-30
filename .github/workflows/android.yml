@@ -39,12 +39,13 @@ jobs:
           if-no-files-found: error
           path: app/build/outputs/apk/release/LinkMind-V2.0.3.apk
   preview:
-    if: github.ref == 'refs/heads/release/v2.0.3-scroll' && github.event_name == 'push'
+    if: github.ref == 'refs/heads/release/v2.0.3-ocr' && github.event_name == 'push'
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: LinkMind-V2.0.3
@@ -52,4 +53,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v2.0.3 LinkMind-V2.0.3.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "LinkMind V2.0.3" --notes "优化收藏列表快速滑动时的图标加载与匹配依据计算。"
+          git archive --format=zip --prefix=LinkMind-V2.0.3/ -o LinkMind-V2.0.3-source.zip HEAD
+          sha256sum LinkMind-V2.0.3.apk LinkMind-V2.0.3-source.zip > LinkMind-V2.0.3-SHA256SUMS.txt
+          gh release create v2.0.3-ocr LinkMind-V2.0.3.apk LinkMind-V2.0.3-source.zip LinkMind-V2.0.3-SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "LinkMind V2.0.3" --notes "修复惯性滚动接管，新增本机图片网址识别。"

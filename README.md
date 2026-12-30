@@ -57,6 +57,11 @@ These are debug builds. Export a backup before switching versions. Signing keys 
 - 首页快速滑动期间保留已有的壁纸文字配色，列表停稳后按卡片位置重新计算对比度。
 - 悬浮添加按钮在列表停稳后才改变尺寸。GitHub Actions 产出使用原有签名配置的非调试 APK。
 
+## V2.0.3 · Image recognition
+- 点击添加网址 → 从图片识别网址，离线读取图片文字并提取网址，支持修改、删除、确认后批量去重与分类。仅确认后读取网页，不上传图片。
+- 新触摸可停止惯性滑动，精简卡片绘制，添加按钮使用固定不透明背景；分类切换为横向单行。
+- 紧凑模式只显示确认正常的绿色网址状态点，详细状态仍在网址管理中可见；手动检测允许重试待复查项目。
+
 ## 开发历程 · Release history
 
 - **[v2.0.3](https://github.com/xudinggen985-ops/LinkMind/releases/tag/v2.0.3)**　列表停稳后加载缺失图标，同站点共用缓存，失败请求短暂冷却。详细卡片展开时计算匹配依据。 / Load missing icons at rest, reuse origin-level results and compute match details on expansion.

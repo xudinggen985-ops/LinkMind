@@ -50,6 +50,12 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.MutatePriority
+import androidx.compose.foundation.gestures.stopScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.CancellationException
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -340,6 +346,10 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
     var batchText by remember { mutableStateOf("") }
     var showBatchInput by remember { mutableStateOf(false) }
     var importStatus by remember { mutableStateOf("") }
+    var showImageReview by remember { mutableStateOf(false) }
+    var imageReading by remember { mutableStateOf(false) }
+    var imageLinks by remember { mutableStateOf("") }
+    var imageReadError by remember { mutableStateOf(false) }
     var editingLink by remember { mutableStateOf<SavedLink?>(null) }
     val editLinkCategories = remember { mutableStateListOf<String>() }
 
@@ -386,6 +396,58 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                 showManualDialog = true
                 status = t("网页读取失败，请手动补充信息。", "Page could not be read. Please add its details manually.")
             } finally { busy = false }
+        }
+    }
+
+    fun importUrls(batch: List<String>) {
+        if (batch.isEmpty() || busy) return
+        scope.launch {
+            busy = true
+            var added = 0
+            var skipped = 0
+            val missed = linkedMapOf<String, SavedLink>()
+            try {
+                for (candidate in batch) {
+                    val normalized = if (candidate.startsWith("http://", true) || candidate.startsWith("https://", true)) candidate else "https://$candidate"
+                    if (links.any { it.url.linkKey() == normalized.linkKey() } ||
+                        pending.any { it.url.linkKey() == normalized.linkKey() } ||
+                        normalized.linkKey() in missed) { skipped++; continue }
+                    status = t("正在导入 $normalized", "Importing $normalized")
+                    val page = try { inspectPage(candidate) } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { null }
+                    val title = page?.second ?: normalized
+                    val desc = page?.third ?: ""
+                    val url = page?.first ?: normalized
+                    if (links.any { it.url.linkKey() == url.linkKey() } ||
+                        pending.any { it.url.linkKey() == url.linkKey() } || url.linkKey() in missed) { skipped++; continue }
+                    val item = SavedLink(url, title, desc, classify(title, desc, url, categories))
+                    if (item.categories == listOf("未分类") || habits.suggest(title, url, categories).keys.any { it !in item.categories }) missed[url.linkKey()] = item
+                    else { updateLinks(listOf(item) + links); added++ }
+                }
+                review(missed.values.toList())
+                status = t("已归类 $added 个，待确认 ${missed.size} 个，已跳过 $skipped 个重复网址。",
+                    "Filed $added, ${missed.size} to review, skipped $skipped duplicates.")
+            } finally { busy = false }
+        }
+    }
+
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) {
+            showAddDialog = false
+            showImageReview = true
+            imageLinks = ""
+            imageReadError = false
+            imageReading = true
+            scope.launch {
+                try {
+                    imageLinks = recognizeImageUrls(context, uri).joinToString("\n")
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    imageReadError = true
+                } finally {
+                    imageReading = false
+                }
+            }
         }
     }
 
@@ -714,21 +776,12 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
         if (!inSettings) Scaffold(containerColor = Color.Transparent, snackbarHost = { SnackbarHost(snackbar) },
             floatingActionButton = {
                 if (layout == "A") {
-                    var expandedFab by remember {
-                        mutableStateOf(!scroll.canScrollBackward || !scroll.lastScrolledForward)
-                    }
-                    LaunchedEffect(scroll) {
-                        snapshotFlow {
-                            if (scroll.isScrollInProgress) null
-                            else !scroll.canScrollBackward || !scroll.lastScrolledForward
-                        }.collect { expanded -> if (expanded != null) expandedFab = expanded }
-                    }
-                    ImmersiveRegion(tint = accent.copy(alpha = opacity), radius = 16) {
-                        TextButton(onClick = { feedback(); showAddDialog = true }, modifier = Modifier.padding(7.dp).pressBounce()) {
-                            Icon(Icons.Default.Add, t("添加网址", "Add URL"))
-                            AnimatedVisibility(expandedFab) { ImmersiveText(t(" 添加网址", " Add URL")) }
-                        }
-                    }
+                    // Stable size and opaque color avoid overlapping text and re-layout during fling.
+                    FloatingActionButton(
+                        onClick = { feedback(); showAddDialog = true },
+                        containerColor = accent, contentColor = readableOn(accent),
+                        shape = RoundedCornerShape(18.dp)
+                    ) { Icon(Icons.Default.Add, t("添加网址", "Add URL")) }
                 }
             }, topBar = {
                 Box(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 3.dp)) {
@@ -742,7 +795,18 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
         }) { padding ->
             CompositionLocalProvider(LocalWallpaperList provides scroll) {
             LazyColumn(state=scroll,
-                modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp),
+                modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)
+                    .pointerInput(scroll) {
+                        // Stop inertial motion on a fresh touch without consuming the pointer.
+                        coroutineScope {
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                if (scroll.isScrollInProgress) launch(start = CoroutineStart.UNDISPATCHED) {
+                                    scroll.stopScroll(MutatePriority.UserInput)
+                                }
+                            }
+                        }
+                    },
                 verticalArrangement = Arrangement.spacedBy(if(density=="compact")6.dp else 10.dp), contentPadding = PaddingValues(top = 8.dp, bottom = 104.dp)
             ) {
                 item {
@@ -819,7 +883,7 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                 }
                 item {
                     ImmersiveRegion(Modifier.fillMaxWidth(), tint = scheme.surface.copy(alpha = opacity), radius = 16) {
-                    FlowRow(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         (listOf("全部") + categories.map { it.name } + listOf("未分类")).distinct().forEach { name ->
                             FilterChip(selected = selectedCategory == name, onClick = { selectedCategory = name; feedback() }, modifier = Modifier.pressBounce(), label = {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -845,13 +909,13 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                     }
                 }
                 items(shown, key = { it.url }, contentType = { density }) { link ->
-                    ImmersiveRegion(modifier = Modifier.animateItem().fillMaxWidth().combinedClickable(onClick = { if(density=="compact")visit(link) else showingScores = if (link.url in showingScores) showingScores - link.url else showingScores + link.url }, onLongClick = { feedback(); menuLink = link }), radius = 16, tint = scheme.surfaceContainer.copy(alpha = opacity)) {
+                    ImmersiveRegion(modifier = Modifier.fillMaxWidth().combinedClickable(onClick = { if(density=="compact")visit(link) else showingScores = if (link.url in showingScores) showingScores - link.url else showingScores + link.url }, onLongClick = { feedback(); menuLink = link }), radius = 16, tint = scheme.surfaceContainer.copy(alpha = opacity), trackPosition = false) {
                         val compact=density=="compact"
                         val detail=density=="detail"
                         val expanded=link.url in showingScores
                         Column(Modifier.padding(horizontal=if(compact)12.dp else 16.dp,vertical=if(compact)0.dp else 10.dp),verticalArrangement=Arrangement.spacedBy(if(compact)0.dp else 6.dp)){
                             Row(modifier=Modifier.heightIn(min=if(compact)52.dp else 44.dp).then(if(density=="standard")Modifier.combinedClickable(onClick={visit(link)},onLongClick={menuLink=link}) else Modifier), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                SiteIcon(link,favicons,dots && (!compact || compactDots),health[link.url]?.state?:SiteState.UNKNOWN,en)
+                                SiteIcon(link,favicons,dots && (!compact || compactDots),health[link.url]?.state?:SiteState.UNKNOWN,en, onlyConfirmed=compact)
                                 ImmersiveText(link.title.ifBlank { link.url.hostName() }, query=searchText, style = MaterialTheme.typography.titleMedium, maxLines = if (density == "compact") 1 else 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                 if (link.pinned) Icon(Icons.Filled.PushPin, t("已置顶", "Pinned"), modifier = Modifier.size(20.dp))
                                 if(!compact)IconButton(onClick = { menuLink = link }) { Icon(Icons.Default.MoreVert, t("更多", "More")) }
@@ -1099,6 +1163,8 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                         else Text(t("分析并添加网址", "Analyze & Add URL"))
                     }
                     Text(t("自动读取网页并进行关键词分类", "Read page details and match keywords"), style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(enabled = !busy && !imageReading, onClick = { imagePicker.launch("image/*") },
+                        modifier = Modifier.fillMaxWidth()) { Text(t("从图片识别网址", "Recognize URLs from image")) }
                     OutlinedButton(enabled = !busy, onClick = { showAddDialog = false; bookmarkPicker.launch(arrayOf("text/html", "text/*", "application/octet-stream")) },
                         modifier = Modifier.fillMaxWidth().pressBounce()) { Text(t("导入浏览器收藏夹（HTML 文件）", "Import browser bookmarks (HTML)")) }
                     if (importStatus.isNotBlank()) ImmersiveRegion(tint = scheme.surface.copy(alpha = opacity)) { ImmersiveText(importStatus, Modifier.padding(8.dp), style = MaterialTheme.typography.bodySmall) }
@@ -1112,29 +1178,7 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                         Button(onClick = {
                             val batch = batchText.lines().map { it.trim() }.filter { it.isNotBlank() }.distinct()
                             batchText = ""; showBatchInput = false; showAddDialog = false
-                            scope.launch {
-                                busy = true
-                                var added = 0; val missed = linkedMapOf<String, SavedLink>()
-                                try {
-                                    for (candidate in batch) {
-                                        val normalized = if (candidate.startsWith("http://") || candidate.startsWith("https://")) candidate else "https://$candidate"
-                                        if (links.any { it.url.linkKey()==normalized.linkKey() }) continue
-                                        status = t("正在导入 $normalized", "Importing $normalized")
-                                        val page = runCatching { inspectPage(candidate) }.getOrNull()
-                                        val title = page?.second ?: normalized
-                                        val desc = page?.third ?: ""
-
-                                        val url = page?.first ?: normalized
-                                        if (links.none { it.url.linkKey()==url.linkKey() }) {
-                                            val item = SavedLink(url, title, desc, classify(title, desc, url, categories))
-                                            if (item.categories == listOf("未分类") || habits.suggest(title,url,categories).keys.any { it !in item.categories }) missed[url.linkKey()] = item
-                                            else { updateLinks(listOf(item) + links); added++ }
-                                        }
-                                    }
-                                    review(missed.values.toList())
-                                    status = t("已自动归类 $added 个网址。", "Auto-filed $added URLs.")
-                                } finally { busy = false }
-                            }
+                            importUrls(batch)
                         }, enabled = !busy && batchText.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
                             Text(t("逐个分析并导入", "Analyze and import one by one"))
                         }
@@ -1146,6 +1190,47 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                     showAddDialog = false; showManualDialog = true
                 }) { Text(t("手动添加", "Add manually")) }
             } }, confirmButton = { TextButton(onClick = { showAddDialog = false }) { Text(t("关闭", "Close")) } })
+        if (showImageReview) {
+            val recognized = remember(imageLinks) { extractImageUrls(imageLinks) }
+            AlertDialog(
+                containerColor = scheme.surface, tonalElevation = 0.dp,
+                onDismissRequest = { if (!imageReading) { showImageReview = false; showAddDialog = true } },
+                title = { Text(t("图片网址识别", "Image URL recognition")) },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (imageReading) {
+                            LinearProgressIndicator(Modifier.fillMaxWidth())
+                            Text(t("正在设备上识别图片…", "Recognizing on this device…"))
+                        } else {
+                            if (imageReadError) Text(t("图片读取或识别失败，请重新选择或手动输入。", "Could not read the image. Select another image or enter URLs manually."))
+                            else if (imageLinks.isBlank()) Text(t("未识别出完整网址。可以手动填写或重选清晰图片。", "No complete URL found. Enter one manually or select a clearer image."))
+                            Text(t("识别到 ${recognized.size} 个网址。请核对、修改或删除不需要的行；确认后才会导入。",
+                                "Found ${recognized.size} URLs. Review, edit or remove lines before importing."),
+                                style = MaterialTheme.typography.bodySmall)
+                            OutlinedTextField(imageLinks, { imageLinks = it }, Modifier.fillMaxWidth(),
+                                label = { Text(t("每行一个网址", "One URL per line")) }, minLines = 3, maxLines = 8)
+                            OutlinedButton(onClick = { imagePicker.launch("image/*") }, modifier = Modifier.fillMaxWidth()) {
+                                Text(t("重新选择图片", "Choose another image"))
+                            }
+                            Text(t("识别在本机完成；确认后才尝试读取网页并分类。最多识别50个网址。",
+                                "Recognition is local; page reading and classification start after confirmation. Up to 50 URLs."),
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showImageReview = false; importUrls(recognized) },
+                        enabled = !busy && !imageReading && recognized.isNotEmpty()) {
+                        Text(t("确认添加", "Confirm import"))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showImageReview = false; showAddDialog = true }, enabled = !imageReading) {
+                        Text(t("返回", "Back"))
+                    }
+                }
+            )
+        }
         if (showCategoryEditor) Dialog(onDismissRequest = { showCategoryEditor = false },
             properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Surface(Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.83f), shape = RoundedCornerShape(26.dp),
@@ -1280,7 +1365,7 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                     "V2.0" to t("优化壁纸、交互动效、界面层次、本地分类推荐与网址状态标记；启用黑猫图标。","Wallpaper, motion, layout, local classification suggestions, link status and the black cat icon."),
                     "V2.0.1" to t("启动时预先加载壁纸与亮度分析，避免默认背景闪现；完善桌面图标资源。","Prepare wallpaper and contrast before the first frame; improve launcher icon resources."),
                     "V2.0.2" to t("减少首页快速滑动时的壁纸对比度计算与按钮布局变化。","Reduce wallpaper contrast calculation and button re-layout during fast scrolling."),
-                    "V2.0.3" to t("滑动时优先显示缓存图标，停稳后补载；展开详细卡片时再计算匹配依据。","Use cached icons while scrolling, fetch missing icons at rest, and calculate match details when expanded.")
+                    "V2.0.3" to t("滑动可及时接管；固定添加按钮、优化卡片绘制和状态点；支持本机图片网址识别并确认导入。","Interruptible scrolling, fixed add button, leaner cards and status dots; local image URL recognition with import review.")
                 ).asReversed().forEach { (v, description) ->
                     Text("●  "+v, color = readableAccent, style = MaterialTheme.typography.titleMedium)
                     Row(Modifier.height(IntrinsicSize.Min)) { Box(Modifier.width(2.dp).fillMaxHeight().background(readableAccent)); Text(description,Modifier.padding(start=12.dp),style=MaterialTheme.typography.bodyMedium) }

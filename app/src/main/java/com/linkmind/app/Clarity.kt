@@ -78,12 +78,12 @@ fun reasonText(s:String,en:Boolean)=if(en)s else s.replace("Title","标题").rep
     }
     return checks
 }
-@Composable fun SiteIcon(link:SavedLink,online:Boolean,showDot:Boolean,state:SiteState,en:Boolean){
+@Composable fun SiteIcon(link:SavedLink,online:Boolean,showDot:Boolean,state:SiteState,en:Boolean,onlyConfirmed:Boolean=false){
     Box(contentAlignment=Alignment.BottomEnd){
         if(online)WebsiteIcon(link.url) else Surface(Modifier.size(32.dp),shape=RoundedCornerShape(9.dp),color=MaterialTheme.colorScheme.secondaryContainer){
             Box(contentAlignment=Alignment.Center){Text(link.title.take(1).uppercase().ifEmpty {"·"})}
         }
-        val dot=when(state){ SiteState.OK->Color(0xff22a06b);SiteState.REDIRECT->Color(0xff3b82f6); SiteState.LIMITED->Color(0xffeab308);SiteState.MISSING->Color(0xffdc2626);SiteState.RETRY->Color(0xfff97316);else->null }
+        val dot=if(onlyConfirmed && state!=SiteState.OK) null else when(state){ SiteState.OK->Color(0xff22a06b);SiteState.REDIRECT->Color(0xff3b82f6); SiteState.LIMITED->Color(0xffeab308);SiteState.MISSING->Color(0xffdc2626);SiteState.RETRY->Color(0xfff97316);else->null }
         if(showDot && dot!=null)Box(Modifier.size(11.dp).background(dot,CircleShape).border(1.dp,Color.White,CircleShape).semantics { contentDescription=if(en) state.en else state.zh })
     }
 }
@@ -110,8 +110,8 @@ fun reasonText(s:String,en:Boolean)=if(en)s else s.replace("Title","标题").rep
             FlowSwitch(t("使用时自动检测","Check while in use"),foreground){foreground=it;set("foregroundCheck",it)}
             if(foreground) OutlinedButton(onClick={scope.launch {
                 refresh=true
-                try { runForegroundChecks(ctx,links.map { it.url }) } finally { refresh=false }
-            }},enabled=!refresh,modifier=Modifier.fillMaxWidth()){Text(if(refresh)t("检测中…","Checking…") else t("检查待检测网址","Check due URLs"))}
+                try { runForegroundChecks(ctx,links.map { it.url }, includePending = true) } finally { refresh=false }
+            }},enabled=!refresh,modifier=Modifier.fillMaxWidth()){Text(if(refresh)t("检测中…","Checking…") else t("检测及重试待复查网址","Check and retry pending URLs"))}
             Text(t("使用时分批检测，每次最多 20 条，遵循网络设置。","Checks up to 20 due links while in use, respecting network settings."),style=MaterialTheme.typography.bodySmall)
             Text(t("常规复查间隔","Regular recheck interval"))
             Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){listOf(3,7,14).forEach { n->
@@ -120,7 +120,7 @@ fun reasonText(s:String,en:Boolean)=if(en)s else s.replace("Title","标题").rep
         }
         FlowSwitch(t("显示网址状态点","Show link status dots"),dots,setDots)
         if(dots) Text(t("绿：正常 · 蓝：跳转 · 黄/橙：受限或待复查 · 红：疑似失效。未检测不显示。","Green: responding · Blue: redirect · Yellow/orange: restricted or retry · Red: possibly gone. Unchecked links have no dot."),style=MaterialTheme.typography.bodySmall)
-        if(dots)FlowSwitch(t("紧凑模式也显示","Also in compact view"),compact,setCompact)
+        if(dots)FlowSwitch(t("紧凑模式只显示正常绿点","Show confirmed green dots in compact view"),compact,setCompact)
     }
     val groups=remember(links,checks){links.groupBy {checks[it.url]?.state?:SiteState.UNKNOWN}}
     Group(t("最近检测结果","Latest results"),true,t("连续三个不同日期返回 404 或 410 才标记为疑似失效。超时、受限和不支持 HEAD 都不会判定失效。不会自动删除收藏。","Only 404 or 410 on three distinct dates counts as possibly gone. Timeouts and blocked requests never count. Nothing is deleted.")){
