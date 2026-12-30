@@ -31,7 +31,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.LocalOverscrollConfiguration
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Folder
@@ -780,13 +779,13 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                     }
                 }
         }) { padding ->
-            // Use Compose's own drag/fling arbitration. No custom pointer interception or
-            // elastic stretching at the ends, especially distracting on a short list.
-            CompositionLocalProvider(LocalWallpaperList provides scroll, LocalOverscrollConfiguration provides null) {
+            // Restore the original platform edge stretch with native drag/fling arbitration.
+            // No custom pointer interception, item deformation, or scroll lock.
+            CompositionLocalProvider(LocalWallpaperList provides scroll) {
             LazyColumn(state = scroll,
-                modifier = Modifier.fillMaxSize().padding(padding),
+                modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(if (density == "compact") 7.dp else 10.dp),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 100.dp)
+                contentPadding = PaddingValues(top = 8.dp, bottom = 100.dp)
             ) {
                 if (imageMode == "cover" && displayWallpaper != null) item(key = "cover") {
                     Image(displayWallpaper!!, null, Modifier.fillMaxWidth().height(180.dp).clip(LinkMindPanelShape), contentScale = ContentScale.Crop)
@@ -1069,7 +1068,7 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                         easterPrefs.edit().putInt("version_taps", 0).apply()
                         showAnniversary = true
                     }
-                }) { Text("V2.0.5") }
+                }) { Text("V2.0.8") }
                 AnimatedVisibility(versionMessage) {
                     Text(t("这里什么都没有", "There is nothing here."), style = MaterialTheme.typography.bodySmall)
                 }
@@ -1350,7 +1349,8 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                     "V2.0.2" to t("减少首页快速滑动时的壁纸对比度计算与按钮布局变化。","Reduce wallpaper contrast calculation and button re-layout during fast scrolling."),
                     "V2.0.3" to t("固定添加按钮、优化状态点；支持本机图片网址识别并确认导入。","Fixed add button and status dots; local image URL recognition with import review."),
                     "V2.0.4" to t("恢复原生滚动，统一静态材质；支持网址断行、识别空格与缺失协议符号修复。","Native scrolling, unified static materials, and OCR recovery for line wraps, spaces and scheme punctuation."),
-                    "V2.0.5" to t("方向性页面转场，标题联动与轻盈按钮回弹；保留原生滚动与固定布局。","Directional page transitions, responsive title and spring button feedback; native scrolling and stable layout retained.")
+                    "V2.0.5" to t("方向性页面转场，标题联动与轻盈按钮回弹；保留原生滚动与固定布局。","Directional page transitions, responsive title and spring button feedback; native scrolling and stable layout retained."),
+                    "V2.0.8" to t("恢复旧版原生列表边缘拉伸与回弹，不使用逐卡片缩放或手势拦截。","Restore the original platform list edge stretch and rebound without per-card scaling or gesture interception.")
                 ).asReversed().forEach { (v, description) ->
                     Text("●  "+v, color = readableAccent, style = MaterialTheme.typography.titleMedium)
                     Row(Modifier.height(IntrinsicSize.Min)) { Box(Modifier.width(2.dp).fillMaxHeight().background(readableAccent)); Text(description,Modifier.padding(start=12.dp),style=MaterialTheme.typography.bodyMedium) }
