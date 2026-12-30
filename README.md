@@ -11,7 +11,7 @@ Save links from any Android app, organize them with your own rules and find them
 ![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-247052)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-65549a)
 
-**[下载 V2.0.6 APK](https://github.com/xudinggen985-ops/LinkMind/releases/download/v2.0.6-elastic/LinkMind-V2.0.6.apk)** · [源码 ZIP](https://github.com/xudinggen985-ops/LinkMind/releases/download/v2.0.6-elastic/LinkMind-V2.0.6-source.zip) · [SHA-256](https://github.com/xudinggen985-ops/LinkMind/releases/download/v2.0.6-elastic/LinkMind-V2.0.6-SHA256SUMS.txt) · [全部版本](https://github.com/xudinggen985-ops/LinkMind/releases)
+**[下载 V2.0.7 APK](https://github.com/xudinggen985-ops/LinkMind/releases/download/v2.0.7-impact-wave/LinkMind-V2.0.7.apk)** · [源码 ZIP](https://github.com/xudinggen985-ops/LinkMind/releases/download/v2.0.7-impact-wave/LinkMind-V2.0.7-source.zip) · [SHA-256](https://github.com/xudinggen985-ops/LinkMind/releases/download/v2.0.7-impact-wave/LinkMind-V2.0.7-SHA256SUMS.txt) · [全部版本](https://github.com/xudinggen985-ops/LinkMind/releases)
 
 </div>
 
@@ -76,6 +76,11 @@ These are debug builds. Export a backup before switching versions. Signing keys 
 - 首页网址卡片根据滑动速度轻微拉伸，并在减速、停稳与端点拖动结束时弹性回位。
 - 单一共享弹簧仅更新可见卡片的绘制属性，限制总高度变化，保留原生拖动和惯性；系统关闭动画时禁用。
 - 保留 V2.0.5 转场、数据和材质。
+
+## V2.0.7 · Directional impact wave
+- 首页板块在持续滑动时保持纵向拉伸，而非每个滑动采样触发一次缩放。
+- 到底端时从下往上依次收缩回弹；到顶端时从上往下传播。离开边界立即取消旧波。
+- 中途停下平滑恢复，不触发碰撞波；原生列表、材质、数据和转场保留。
 
 ## 开发历程 · Release history
 

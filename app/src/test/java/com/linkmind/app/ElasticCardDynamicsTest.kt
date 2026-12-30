@@ -5,31 +5,42 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ElasticCardDynamicsTest {
-    @Test fun stretchIsBoundedAtBothRefreshRates() {
-        for (hz in listOf(60, 120)) {
-            val spring = ElasticCardDynamics()
-            repeat(hz) {
-                spring.advance(1f, 1f / hz)
-                assertTrue(spring.displacement in -.24f..1.08f)
-            }
-            assertTrue(spring.displacement > .95f)
-            var overshot = false
-            repeat(hz * 2) {
-                spring.advance(0f, 1f / hz)
-                if (spring.displacement < -.01f) overshot = true
-                assertTrue(spring.displacement in -.24f..1.08f)
-            }
-            assertTrue(overshot)
-            assertTrue(spring.isAtRest)
-            assertEquals(0f, spring.displacement, 0f)
+    private val keys = listOf("top", "middle", "bottom")
+
+    @Test fun impactStartsAtTheEdgeAndTravelsInward() {
+        val bottomWave = cardImpactWave(keys, true, 1f)
+        assertEquals(0f, bottomWave.delays.getValue("bottom"), 0f)
+        assertTrue(bottomWave.delays.getValue("middle") < bottomWave.delays.getValue("top"))
+        val topWave = cardImpactWave(keys, false, 1f)
+        assertEquals(0f, topWave.delays.getValue("top"), 0f)
+        assertTrue(topWave.delays.getValue("middle") < topWave.delays.getValue("bottom"))
+        assertTrue(bottomWave.at("bottom", 60f) < bottomWave.at("top", 60f))
+        assertTrue(topWave.at("top", 60f) < topWave.at("bottom", 60f))
+        assertEquals(1f, bottomWave.at("top", 20f), 0f)
+    }
+
+    @Test fun compressionThenReboundThenRest() {
+        val wave = cardImpactWave(keys, true, .95f)
+        assertTrue(wave.at("bottom", 90f) < 0f)
+        assertTrue(wave.at("bottom", 190f) > 0f)
+        assertEquals(0f, wave.at("bottom", 315f), 0f)
+        assertTrue(wave.at("top", 90f) > wave.at("bottom", 90f))
+        for (key in keys) {
+            assertEquals(0f, wave.at(key, wave.durationMs), 0f)
         }
     }
 
-    @Test fun rapidStartStopRemainsBounded() {
-        val spring = ElasticCardDynamics()
-        repeat(120) { i ->
-            spring.advance(if (i % 6 < 3) 1f else 0f, 1f / 120f)
-            assertTrue(spring.displacement in -.24f..1.08f)
+    @Test fun ongoingScrollHoldsStretchAndMidListStopDoesNotPulse() {
+        for (hz in listOf(60, 120)) {
+            var value = 0f
+            repeat(hz) { value = approachStretch(value, true, 1f/hz) }
+            assertTrue(value > .99f)
+            repeat(hz) {
+                val previous = value
+                value = approachStretch(value, false, 1f/hz)
+                assertTrue(value in 0f..previous)
+            }
+            assertEquals(0f, value, 0f)
         }
     }
 }

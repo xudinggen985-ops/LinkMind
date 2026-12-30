@@ -1,9 +1,10 @@
 package com.linkmind.app
 
 import android.provider.Settings
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -12,102 +13,153 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.channels.Channel
 import kotlin.math.abs
+import kotlin.math.exp
 
-// One damped spring for all visible cards. Its output is not part of item measurement.
-internal class ElasticCardDynamics {
-    var displacement = 0f
-        private set
-    private var velocity = 0f
-
-    fun advance(target: Float, seconds: Float) {
-        // Small integration steps stay stable at both 60 Hz and 120 Hz.
-        val dt = seconds.coerceIn(0f, .025f)
-        velocity += (290f * (target.coerceIn(0f, 1f) - displacement) - 17f * velocity) * dt
-        displacement = (displacement + velocity * dt).coerceIn(-.24f, 1.08f)
-        if (target == 0f && abs(displacement) < .003f && abs(velocity) < .04f) {
-            displacement = 0f
-            velocity = 0f
-        }
+/** A wave has a fixed order captured at the actual boundary, not a click-like pulse on each scroll sample. */
+internal data class CardImpactWave(
+    val delays: Map<Any, Float>,
+    val initialStretch: Float,
+    val durationMs: Float
+) {
+    fun at(key: Any, elapsedMs: Float): Float {
+        val delay = delays[key] ?: return 0f
+        return impactDisplacement(initialStretch, elapsedMs - delay)
     }
-
-    val isAtRest: Boolean get() = displacement == 0f && velocity == 0f
 }
 
-internal class ElasticCardsState(private val density: Float, val enabled: Boolean) {
-    private val signal = Channel<Unit>(Channel.CONFLATED)
-    private val dynamics = ElasticCardDynamics()
-    private var lastSampleNanos = 0L
-    private var strength = 0f
-    val stretch = mutableFloatStateOf(0f)
+internal fun cardImpactWave(keysInTopToBottomOrder: List<Any>, hitBottom: Boolean, initial: Float): CardImpactWave {
+    val order = if (hitBottom) keysInTopToBottomOrder.asReversed() else keysInTopToBottomOrder
+    val interval = if (order.size < 2) 0f else minOf(35f, 210f / (order.size - 1))
+    val delays = order.mapIndexed { index, key -> key to (index * interval) }.toMap()
+    return CardImpactWave(delays, initial.coerceIn(0f, 1f), 315f + (order.size - 1).coerceAtLeast(0) * interval)
+}
 
-    // Passive observation: no drag / fling consumption, no pointer interception.
+private fun smooth(from: Float, to: Float, progress: Float): Float {
+    val t = progress.coerceIn(0f, 1f)
+    return from + (to - from) * (t * t * (3f - 2f * t))
+}
+
+// Hold stretch until the wave reaches the card; compress, overshoot, and settle.
+internal fun impactDisplacement(initial: Float, localMs: Float): Float = when {
+    localMs <= 0f -> initial
+    localMs < 90f -> smooth(initial, -.78f, localMs / 90f)
+    localMs < 190f -> smooth(-.78f, .34f, (localMs - 90f) / 100f)
+    localMs < 245f -> smooth(.34f, -.10f, (localMs - 190f) / 55f)
+    localMs < 315f -> smooth(-.10f, 0f, (localMs - 245f) / 70f)
+    else -> 0f
+}
+
+internal fun approachStretch(current: Float, active: Boolean, seconds: Float): Float {
+    val target = if (active) 1f else 0f
+    val factor = (1f - exp((-seconds.coerceIn(0f, .035f) / if (active) .064f else .085f).toDouble()).toFloat())
+    val next = current + (target - current) * factor
+    return if (!active && abs(next) < .003f) 0f else next
+}
+
+internal data class ElasticCardFrame(
+    val stretch: Float = 0f,
+    val wave: CardImpactWave? = null,
+    val elapsedMs: Float = 0f
+) {
+    fun deformation(key: Any): Float = wave?.at(key, elapsedMs) ?: stretch
+}
+
+internal class ElasticCardsState(private val scroll: LazyListState, val enabled: Boolean) {
+    private val signal = Channel<Unit>(Channel.CONFLATED)
+    private var lastSampleNanos = 0L
+    private var edgeLatch = 0 // 1: bottom, -1: top, 0: not at the boundary
+    private var stretch = 0f
+    private var wave: CardImpactWave? = null
+    private var impactNanos = 0L
+    val frame = mutableStateOf(ElasticCardFrame())
+
     val connection = object : NestedScrollConnection {
         override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-            if (enabled) {
-                val delta = abs(consumed.y) + .85f * abs(available.y)
-                if (delta > .01f) {
-                    val now = System.nanoTime()
-                    val interval = now - lastSampleNanos
-                    val normalized = if (interval in 4_000_000L..40_000_000L)
-                        (16_666_667f / interval.toFloat()).coerceIn(.5f, 2f)
-                    else 1f
-                    strength = (delta / density * normalized / 14f).coerceIn(0f, 1f)
-                    lastSampleNanos = now
-                    signal.trySend(Unit)
-                }
-            }
-            return Offset.Zero
-        }
+            if (!enabled) return Offset.Zero
+            val delta = if (abs(consumed.y) > .05f) consumed.y else available.y
+            if (abs(delta) < .05f) return Offset.Zero
+            val now = System.nanoTime()
+            if (wave == null && now - lastSampleNanos > 180_000_000L) edgeLatch = 0
+            lastSampleNanos = now
+            val towardBottom = delta < 0f
+            val edge = if (towardBottom) !scroll.canScrollForward else !scroll.canScrollBackward
+            val direction = if (towardBottom) 1 else -1
 
-        override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-            if (abs(consumed.y) + abs(available.y) > .01f) lastSampleNanos = 0L
-            return Velocity.Zero
+            if (edge) {
+                // Repeated unconsumed pixels at the same edge must not start another wave.
+                if (edgeLatch != direction) {
+                    val visible = scroll.layoutInfo.visibleItemsInfo.sortedBy { it.index }.map { it.key }
+                    // No overlap of independent waves: a new edge or reversal supersedes the old one.
+                    wave = cardImpactWave(visible, towardBottom, stretch)
+                    impactNanos = now
+                    edgeLatch = direction
+                }
+            } else {
+                // A new drag away from an edge immediately cancels the visual wave.
+                // The native list never waits for the animation.
+                if (wave != null) {
+                    stretch = (frame.value.wave?.at(
+                        frame.value.wave?.delays?.keys?.firstOrNull() ?: "", frame.value.elapsedMs
+                    ) ?: stretch).coerceIn(0f, 1f)
+                    wave = null
+                }
+                edgeLatch = 0
+            }
+            signal.trySend(Unit)
+            return Offset.Zero
         }
     }
 
     suspend fun run() {
         if (!enabled) return
         for (ignored in signal) {
-            var lastFrame = 0L
+            var previousFrame = 0L
             do {
-                withFrameNanos { frame ->
-                    val dt = if (lastFrame == 0L) 1f / 60f else (frame - lastFrame) / 1_000_000_000f
-                    lastFrame = frame
-                    val fresh = System.nanoTime() - lastSampleNanos < 42_000_000L
-                    val target = if (fresh) strength else 0f
-                    dynamics.advance(target, dt)
-                    stretch.floatValue = dynamics.displacement
+                withFrameNanos { timestamp ->
+                    val dt = if (previousFrame == 0L) 1f / 60f else (timestamp - previousFrame) / 1_000_000_000f
+                    previousFrame = timestamp
+                    val now = System.nanoTime()
+                    val currentWave = wave
+                    if (currentWave != null) {
+                        val elapsed = ((now - impactNanos) / 1_000_000f).coerceAtLeast(0f)
+                        if (elapsed >= currentWave.durationMs) {
+                            wave = null
+                            stretch = 0f
+                            frame.value = ElasticCardFrame()
+                        } else {
+                            frame.value = ElasticCardFrame(0f, currentWave, elapsed)
+                        }
+                    } else {
+                        val active = edgeLatch == 0 && now - lastSampleNanos < 85_000_000L
+                        stretch = approachStretch(stretch, active, dt)
+                        frame.value = ElasticCardFrame(stretch)
+                    }
                 }
-            } while (!dynamics.isAtRest || System.nanoTime() - lastSampleNanos < 42_000_000L)
+            } while (wave != null || stretch != 0f ||
+                (edgeLatch == 0 && System.nanoTime() - lastSampleNanos < 85_000_000L))
         }
     }
 }
 
 @Composable
-internal fun rememberElasticCards(): ElasticCardsState {
-    val density = LocalDensity.current.density
+internal fun rememberElasticCards(scroll: LazyListState): ElasticCardsState {
     val context = LocalContext.current
     val enabled = remember(context) {
         runCatching {
             Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
         }.getOrDefault(true)
     }
-    val state = remember(density, enabled) { ElasticCardsState(density, enabled) }
+    val state = remember(scroll, enabled) { ElasticCardsState(scroll, enabled) }
     LaunchedEffect(state) { state.run() }
     return state
 }
 
-internal fun Modifier.elasticCard(state: ElasticCardsState): Modifier =
+internal fun Modifier.elasticCard(state: ElasticCardsState, key: Any): Modifier =
     if (!state.enabled) this else graphicsLayer {
-        val response = state.stretch.floatValue
-        // Bound the TOTAL extra height to < 6dp, even for long detail cards.
-        // A compact 52dp card stretches visibly without taking its neighbour's space.
-        val heightChangePx = 5.4.dp.toPx() * response
-        scaleY = 1f + heightChangePx / size.height.coerceAtLeast(1f)
-        scaleX = 1f - .007f * response
+        val deformation = state.frame.value.deformation(key)
+        // Vertical-only movement, bounded to 5.8dp. No clickable/pointer changes or relayout.
+        scaleY = 1f + 5.8.dp.toPx() * deformation / size.height.coerceAtLeast(1f)
     }

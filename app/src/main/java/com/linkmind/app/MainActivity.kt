@@ -754,7 +754,7 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
              linkMindPageMotion(forward = targetState)
          }) { inSettings ->
          if (!inSettings) Box(Modifier.fillMaxSize()) {
-             val elasticCards = rememberElasticCards()
+             val elasticCards = rememberElasticCards(scroll)
              if (imageMode == "full") displayWallpaper?.let { bg ->
                  Image(bg, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                  Box(Modifier.fillMaxSize().background(overlay))
@@ -791,11 +791,11 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 100.dp)
             ) {
                 if (imageMode == "cover" && displayWallpaper != null) item(key = "cover") {
-                    Image(displayWallpaper!!, null, Modifier.fillMaxWidth().height(180.dp).clip(LinkMindPanelShape), contentScale = ContentScale.Crop)
+                    Image(displayWallpaper!!, null, Modifier.fillMaxWidth().height(180.dp).elasticCard(elasticCards, "cover").clip(LinkMindPanelShape), contentScale = ContentScale.Crop)
                 }
-                item {
+                item(key = "home-summary") {
                     if (layout == "B") {
-                        MattePanel(Modifier.fillMaxWidth(), tint = homeCard) {
+                        MattePanel(Modifier.fillMaxWidth().elasticCard(elasticCards, "home-summary"), tint = homeCard) {
                             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                 ImmersiveText(t("资源库", "Library"), style = MaterialTheme.typography.labelLarge)
                                 ImmersiveText(links.size.toString(), style = MaterialTheme.typography.displaySmall)
@@ -817,7 +817,7 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                             }
                         }
                     } else {
-                        MattePanel(Modifier.fillMaxWidth(), tint = homeCard) {
+                        MattePanel(Modifier.fillMaxWidth().elasticCard(elasticCards, "home-summary"), tint = homeCard) {
                             Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 ImmersiveText(t("我的收藏", "My bookmarks"), style = MaterialTheme.typography.headlineMedium)
                                 ImmersiveText(t("${links.size} 个网址 · ${categories.size} 个分类", "${links.size} bookmarks · ${categories.size} categories"),
@@ -829,8 +829,8 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                     if (!showAddDialog && status.isNotBlank() && !status.startsWith("添加网址，")) MattePanel(tint = homeCard) { ImmersiveText(status, Modifier.padding(8.dp), style = MaterialTheme.typography.bodySmall) }
                 }
-                item {
-                    MattePanel(Modifier.fillMaxWidth(), tint = homeCard) {
+                item(key = "home-category-header") {
+                    MattePanel(Modifier.fillMaxWidth().elasticCard(elasticCards, "home-category-header"), tint = homeCard) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             ImmersiveText(t("分类", "Collections"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                             TextButton(onClick = { feedback(); showCategoryEditor = true }) {
@@ -839,8 +839,8 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                         }
                     }
                 }
-                item {
-                    MattePanel(Modifier.fillMaxWidth(), tint = homeCard) {
+                item(key = "home-search") {
+                    MattePanel(Modifier.fillMaxWidth().elasticCard(elasticCards, "home-search"), tint = homeCard) {
                         TextField(searchText, { searchText = it }, modifier = Modifier.fillMaxWidth().onFocusChanged { searchActive=it.isFocused },
                             placeholder = { ImmersiveText(t("搜索收藏", "Search bookmarks")) }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true,
                             trailingIcon = { if (searchText.isNotEmpty()) IconButton({ searchText = "" }) { Icon(androidx.compose.material.icons.Icons.Default.Close, t("清空搜索","Clear search")) } },
@@ -848,8 +848,8 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                                 focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
                     }
                 }
-                if(searchActive && searchText.isBlank() && (recentTerms.isNotEmpty() || recentVisits.isNotEmpty())) item {
-                    MattePanel(Modifier.fillMaxWidth(), tint = homeCard) {
+                if(searchActive && searchText.isBlank() && (recentTerms.isNotEmpty() || recentVisits.isNotEmpty())) item(key = "home-recent") {
+                    MattePanel(Modifier.fillMaxWidth().elasticCard(elasticCards, "home-recent"), tint = homeCard) {
                         Column(Modifier.padding(10.dp)) {
                             Text(t("本次搜索与访问","Searches and visits this session"),style=MaterialTheme.typography.labelMedium)
                             FlowRow { recentTerms.forEach { term->TextButton({searchText=term}){Text(term,maxLines=1)} } }
@@ -858,8 +858,8 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                         }
                     }
                 }
-                item {
-                    MattePanel(Modifier.fillMaxWidth(), tint = homeCard) {
+                item(key = "home-categories") {
+                    MattePanel(Modifier.fillMaxWidth().elasticCard(elasticCards, "home-categories"), tint = homeCard) {
                     LazyRow(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                          items((listOf("全部") + categories.map { it.name } + listOf("未分类")).distinct(), key = { it }) { name ->
                             FilterChip(selected = selectedCategory == name, onClick = { selectedCategory = name; feedback() }, label = {
@@ -876,8 +876,8 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                 }
                 }
                 val shown = results
-                if (shown.isEmpty()) item {
-                    MattePanel(Modifier.fillMaxWidth(), tint = homeCard) {
+                if (shown.isEmpty()) item(key = "home-empty") {
+                    MattePanel(Modifier.fillMaxWidth().elasticCard(elasticCards, "home-empty"), tint = homeCard) {
                         Column(Modifier.fillMaxWidth().padding(vertical = 20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Icon(Icons.Default.Bookmarks, null, Modifier.size(44.dp))
                             ImmersiveText(if (links.isEmpty()) t("收藏从这里开始", "Your collection starts here") else t("没有匹配的收藏", "No matching bookmarks"), style = MaterialTheme.typography.titleMedium)
@@ -886,7 +886,7 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                     }
                 }
                 items(shown, key = { it.url }, contentType = { density }) { link ->
-                    MattePanel(modifier = Modifier.fillMaxWidth().elasticCard(elasticCards).combinedClickable(onClick = { if(density=="compact")visit(link) else showingScores = if (link.url in showingScores) showingScores - link.url else showingScores + link.url }, onLongClick = { feedback(); menuLink = link }), tint = homeCard) {
+                    MattePanel(modifier = Modifier.fillMaxWidth().elasticCard(elasticCards, link.url).combinedClickable(onClick = { if(density=="compact")visit(link) else showingScores = if (link.url in showingScores) showingScores - link.url else showingScores + link.url }, onLongClick = { feedback(); menuLink = link }), tint = homeCard) {
                         val compact=density=="compact"
                         val detail=density=="detail"
                         val expanded=link.url in showingScores
@@ -1071,7 +1071,7 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                         easterPrefs.edit().putInt("version_taps", 0).apply()
                         showAnniversary = true
                     }
-                }) { Text("V2.0.6") }
+                }) { Text("V2.0.7") }
                 AnimatedVisibility(versionMessage) {
                     Text(t("这里什么都没有", "There is nothing here."), style = MaterialTheme.typography.bodySmall)
                 }
@@ -1353,7 +1353,8 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                     "V2.0.3" to t("固定添加按钮、优化状态点；支持本机图片网址识别并确认导入。","Fixed add button and status dots; local image URL recognition with import review."),
                     "V2.0.4" to t("恢复原生滚动，统一静态材质；支持网址断行、识别空格与缺失协议符号修复。","Native scrolling, unified static materials, and OCR recovery for line wraps, spaces and scheme punctuation."),
                     "V2.0.5" to t("方向性页面转场，标题联动与轻盈按钮回弹；保留原生滚动与固定布局。","Directional page transitions, responsive title and spring button feedback; native scrolling and stable layout retained."),
-                    "V2.0.6" to t("网址卡片随滚动速度拉伸，停稳弹性回弹；端点拖动也有轻量反馈，不改变原生手势。","Velocity-responsive bookmark card stretch and spring return, including edge drag feedback, without changing native gestures.")
+                    "V2.0.6" to t("网址卡片随滚动速度拉伸，停稳弹性回弹；端点拖动也有轻量反馈，不改变原生手势。","Velocity-responsive bookmark card stretch and spring return, including edge drag feedback, without changing native gestures."),
+                    "V2.0.7" to t("滑动期间保持板块纵向拉伸，触顶或触底时沿撞击方向依次收缩回弹；中途停止平滑归位。","Sustained vertical stretch while scrolling, a directional compression/rebound wave on reaching either list boundary, and gentle recovery on mid-list stops.")
                 ).asReversed().forEach { (v, description) ->
                     Text("●  "+v, color = readableAccent, style = MaterialTheme.typography.titleMedium)
                     Row(Modifier.height(IntrinsicSize.Min)) { Box(Modifier.width(2.dp).fillMaxHeight().background(readableAccent)); Text(description,Modifier.padding(start=12.dp),style=MaterialTheme.typography.bodyMedium) }
