@@ -38,10 +38,12 @@ fun String.linkKey(): String = runCatching {
 }.getOrDefault(trim())
 fun String.toTags() = split(Regex("[,，#\\s]+")).map { it.trim() }.filter { it.isNotBlank() }.distinct()
 fun JSONObject.readLabels(): List<String> = optJSONArray("labels")?.let { a -> List(a.length()) { a.optString(it) } }.orEmpty()
-fun JSONObject.details(l: SavedLink): JSONObject = put("note",l.note).put("labels",JSONArray(l.labels)).put("trained",l.trained)
+fun JSONObject.details(l: SavedLink): JSONObject = put("note",l.note).put("labels",JSONArray(l.labels)).put("trained",l.trained).put("alias",l.alias).put("introduction",l.introduction)
 fun combine(items: List<SavedLink>): SavedLink {
     val first = items.first()
     return first.copy(categories=items.flatMap { it.categories }.distinct().filterNot { it=="未分类" }.ifEmpty { listOf("未分类") },
+        alias=items.firstNotNullOfOrNull { it.alias.takeIf(String::isNotBlank) }.orEmpty(),
+        introduction=items.firstNotNullOfOrNull { it.introduction.takeIf(String::isNotBlank) }.orEmpty(),
         note=items.map { it.note }.filter { it.isNotBlank() }.distinct().joinToString("\n"),
         labels=items.flatMap { it.labels }.distinct(), pinned=items.any { it.pinned },
         trained=items.any { it.trained } && items.map { it.categories.toSet() }.distinct().size==1,
@@ -112,9 +114,9 @@ fun searchLinks(links:List<SavedLink>,query:String,filter:String):List<SavedLink
     val source=links.filter { filter=="全部" || filter in it.categories }
     if(terms.isEmpty()) return source.sortedByDescending { it.pinned }
     return source.mapNotNull { l ->
-        val title=l.title.lowercase(); val host=l.url.hostName()
+        val title=l.title.lowercase(); val display=l.displayName.lowercase(); val host=l.url.hostName()
         val labels=l.labels.joinToString(" ").lowercase(); val cats=l.categories.joinToString(" ").lowercase()
-        val url=l.url.lowercase();val note=l.note.lowercase();val desc=l.description.lowercase()
+        val url=l.url.lowercase();val note=l.note.lowercase();val desc=(l.description+" "+l.introduction).lowercase()
         var score=0
         for(term in terms) {
             val q=term.removePrefix("#").removePrefix("@")
@@ -122,17 +124,20 @@ fun searchLinks(links:List<SavedLink>,query:String,filter:String):List<SavedLink
             score+=when {
                 term.startsWith("#")->if(q in labels)75 else return@mapNotNull null
                 term.startsWith("@")->if(q in cats)65 else return@mapNotNull null
+                q==display->105
                 q==title->100
                 q==host->95
+                display.startsWith(q)->92
                 title.startsWith(q)->90
+                q in display->85
                 q in title->80
                 q in labels->75
                 q in url->70
                 q in cats->65
                 q in note->60
                 q in desc->45
-                q.length>=4 && (title.take(160)+" "+host).split(splitWords).any { near(q,it) }->30
-                q.length>=3 && (loose(q,title.take(120)) || loose(q,host))->20
+                q.length>=4 && (display.take(100)+" "+title.take(160)+" "+host).split(splitWords).any { near(q,it) }->30
+                q.length>=3 && (loose(q,display.take(100)) || loose(q,title.take(120)) || loose(q,host))->20
                 else->return@mapNotNull null
             }
         }
@@ -140,8 +145,13 @@ fun searchLinks(links:List<SavedLink>,query:String,filter:String):List<SavedLink
     }.sortedWith(compareByDescending<Pair<SavedLink,Int>> { it.second }.thenByDescending { it.first.pinned }).map { it.first }
 }
 
+@Composable fun WebsiteIdentityFields(en:Boolean,shortName:String,alias:String,introduction:String,onAlias:(String)->Unit,onIntroduction:(String)->Unit) {
+    OutlinedTextField(alias,onAlias,Modifier.fillMaxWidth(),label={Text(if(en)"Display name (optional)" else "备注名称（可选）")},placeholder={Text(shortName,maxLines=1)},singleLine=true)
+    OutlinedTextField(introduction,onIntroduction,Modifier.fillMaxWidth(),label={Text(if(en)"Custom introduction (optional)" else "自定义简介（可选）")},minLines=2,maxLines=5)
+}
+
 @Composable fun DetailsFields(en:Boolean,note:String,tags:String,onNote:(String)->Unit,onTags:(String)->Unit) {
-    OutlinedTextField(note,onNote,Modifier.fillMaxWidth(),label={ Text(if(en)"Personal note" else "个人备注") },maxLines=5)
+    OutlinedTextField(note,onNote,Modifier.fillMaxWidth(),label={ Text(if(en)"Personal note" else "个人笔记") },maxLines=5)
     OutlinedTextField(tags,onTags,Modifier.fillMaxWidth(),label={ Text(if(en)"Tags · space or comma" else "标签 · 空格或逗号分隔") },singleLine=true)
 }
 
@@ -184,6 +194,7 @@ class ShareActivity:ComponentActivity() {
     var duplicate by remember { mutableStateOf(links.find { it.url.linkKey()==url.linkKey() }) }
     val choices=remember { mutableStateListOf<String>() }
     var title by remember { mutableStateOf(url) };var desc by remember { mutableStateOf("") }
+    var alias by remember { mutableStateOf("") };var introduction by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") };var tags by remember { mutableStateOf("") }
     var add by remember { mutableStateOf("") };var details by remember { mutableStateOf(false) }
     var reasons by remember { mutableStateOf(false) }
@@ -197,8 +208,8 @@ class ShareActivity:ComponentActivity() {
         val old=current.find { it.url.linkKey()==url.linkKey() }
         if(old!=null && duplicate==null){duplicate=old;return}
         val item=SavedLink(url,title,desc,choices.toList().ifEmpty { listOf("未分类") },note=note.trim(),labels=tags.toTags(),
-            trained=manual && choices.isNotEmpty() && prefs.getBoolean("learn",true))
-        val merged=if(old==null)item else combine(listOf(old,item)).copy(trained=if(manual) item.trained else old.trained && choices.toSet()==old.categories.toSet())
+            trained=manual && choices.isNotEmpty() && prefs.getBoolean("learn",true), alias=alias.trim(), introduction=introduction.trim())
+        val merged=if(old==null)item else combine(listOf(old,item)).copy(alias=item.alias.ifBlank { old.alias },introduction=item.introduction.ifBlank { old.introduction },trained=if(manual) item.trained else old.trained && choices.toSet()==old.categories.toSet())
         saveLinks(ctx,listOf(merged)+current.filterNot { it.url==old?.url })
         done=true
     }
@@ -221,7 +232,7 @@ class ShareActivity:ComponentActivity() {
                 Text(url,style=MaterialTheme.typography.bodySmall,maxLines=3)
                 if(busy) LinearProgressIndicator(Modifier.fillMaxWidth()) else {
                     duplicate?.let { old ->
-                        Text(t("已收藏 · ","Already saved · ")+old.title+" · "+old.categories.joinToString()+" · "+java.text.DateFormat.getDateInstance().format(java.util.Date(old.addedAt)))
+                        Text(t("已收藏 · ","Already saved · ")+old.displayName+" · "+old.categories.joinToString()+" · "+java.text.DateFormat.getDateInstance().format(java.util.Date(old.addedAt)))
                         if(old.note.isNotBlank())Text(old.note)
                     }
                     if(failed)Text(t("网页读取失败，可手动补充。","Could not load page. Add details manually."))
@@ -236,8 +247,9 @@ class ShareActivity:ComponentActivity() {
                     if(learned.isNotEmpty())Text(t("根据你的习惯 · ","From your choices · ")+learned.entries.joinToString { "${it.key} (${it.value})" })
                     TextButton({reasons=!reasons}) {Text(t("匹配依据","Match details"))}
                     if(reasons) matches(title,desc,url,cats).forEach { Text(it.name+" · "+reasonText(it.reasons.joinToString(),en)) }
-                    TextButton({details=!details}){Text(t("＋ 备注、标签、新分类","＋ Notes, tags, new category"))}
+                    TextButton({details=!details}){Text(t("＋ 备注名称、简介、标签、新分类","＋ Display name, introduction, tags, new category"))}
                     if(details) {
+                        WebsiteIdentityFields(en,shortenWebsiteName(title,url),alias,introduction,{alias=it},{introduction=it})
                         DetailsFields(en,note,tags,{note=it},{tags=it})
                         OutlinedTextField(add,{add=it},label={Text(t("新分类","New category"))},trailingIcon={
                             TextButton({
@@ -348,7 +360,7 @@ private val linesEn=listOf("A little curiosity finds a home.","Ten stops, ten ne
             Text(if(en)"Merging keeps the first URL, combines notes, tags and categories, and removes the other copies." else "合并会保留首条网址，汇总备注、标签和分类，并移除其余副本。")
             groups.forEach { g->
                 HorizontalDivider()
-                g.forEach { Text(it.title+"\n"+it.url,style=MaterialTheme.typography.bodySmall) }
+                g.forEach { Text(it.displayName+"\n"+it.url,style=MaterialTheme.typography.bodySmall) }
                 TextButton({merge(g)}){Text(if(en)"Merge this group" else "合并这组")}
             }
         }},confirmButton={TextButton(close){Text(if(en)"Done" else "完成")}})
