@@ -1076,7 +1076,7 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                         easterPrefs.edit().putInt("version_taps", 0).apply()
                         showAnniversary = true
                     }
-                }) { Text("V2.0.10") }
+                }) { Text("V2.1") }
                 AnimatedVisibility(versionMessage) {
                     Text(t("这里什么都没有", "There is nothing here."), style = MaterialTheme.typography.bodySmall)
                 }
@@ -1360,7 +1360,7 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                     "V2.0.4" to t("恢复原生滚动，统一静态材质；支持网址断行、识别空格与缺失协议符号修复。","Native scrolling, unified static materials, and OCR recovery for line wraps, spaces and scheme punctuation."),
                     "V2.0.5" to t("方向性页面转场，标题联动与轻盈按钮回弹；保留原生滚动与固定布局。","Directional page transitions, responsive title and spring button feedback; native scrolling and stable layout retained."),
                     "V2.0.8" to t("恢复旧版原生列表边缘拉伸与回弹，不使用逐卡片缩放或手势拦截。","Restore the original platform list edge stretch and rebound without per-card scaling or gesture interception."),
-                    "V2.0.10" to t("自动简写网站名，支持备注名称和自定义简介，保留原始网页标题。","Short website names, custom display names and introductions; original titles are preserved."),
+                    "V2.1" to t("自动简写网站名，支持备注名称和自定义简介，保留原始网页标题。","Short website names, custom display names and introductions; original titles are preserved."),
                     "V2.0.9" to t("保留系统拉伸回弹，滑动与反向手势优先交给列表，动画只处理剩余位移。","Preserve platform edge stretch; give scroll and reverse gestures priority over the effect.")
                 ).asReversed().forEach { (v, description) ->
                     Text("●  "+v, color = readableAccent, style = MaterialTheme.typography.titleMedium)

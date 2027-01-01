@@ -32,14 +32,14 @@ jobs:
       - name: Verify APK signature
         run: '"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk'
       - name: Name installable APK
-        run: mv app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/LinkMind-V2.0.10.apk
+        run: mv app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/LinkMind-V2.1.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: LinkMind-V2.0.10
+          name: LinkMind-V2.1
           if-no-files-found: error
-          path: app/build/outputs/apk/release/LinkMind-V2.0.10.apk
+          path: app/build/outputs/apk/release/LinkMind-V2.1.apk
   preview:
-    if: github.ref == 'refs/heads/release/v2.0.10-website-details' && github.event_name == 'push'
+    if: github.ref == 'refs/heads/release/v2.1-website-details' && github.event_name == 'push'
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -48,11 +48,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: LinkMind-V2.0.10
+          name: LinkMind-V2.1
       - name: Publish tested preview
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          git archive --format=zip --prefix=LinkMind-V2.0.10/ -o LinkMind-V2.0.10-source.zip HEAD
-          sha256sum LinkMind-V2.0.10.apk LinkMind-V2.0.10-source.zip > LinkMind-V2.0.10-SHA256SUMS.txt
-          gh release create v2.0.10-website-details LinkMind-V2.0.10.apk LinkMind-V2.0.10-source.zip LinkMind-V2.0.10-SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "LinkMind V2.0.10" --notes "自动简写网站名称，支持自定义备注名称与简介；保留原始标题及分类，延续 V2.0.9 滑动体验。"
+          git archive --format=zip --prefix=LinkMind-V2.1/ -o LinkMind-V2.1-source.zip HEAD
+          sha256sum LinkMind-V2.1.apk LinkMind-V2.1-source.zip > LinkMind-V2.1-SHA256SUMS.txt
+          gh release create v2.1-website-details LinkMind-V2.1.apk LinkMind-V2.1-source.zip LinkMind-V2.1-SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "LinkMind V2.1" --notes "自动简写网站名称，支持自定义备注名称与简介；保留原始标题及分类，延续 V2.0.9 滑动体验。"
