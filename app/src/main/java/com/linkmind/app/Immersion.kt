@@ -285,46 +285,60 @@ fun HelpPage(en:Boolean) {
     var query by remember {mutableStateOf("")}
     OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),label={Text(t("搜索问题或功能","Search topics"))},singleLine=true)
     val chapters=listOf(
-        t("1. 快速入门", "1. Getting started") to t(
+        t("快速入门", "Getting started") to t(
             "在首页点添加网址，输入完整 URL 或域名，点分析并添加。LinkMind 读取网页标题、简介等信息，按关键词自动归类。读取失败时可手动填写标题、备注与分类。批量导入可每行输入一个网址，也可选择浏览器导出的 HTML 收藏夹。",
             "Tap Add URL, enter a URL or domain, then Analyze & Add. LinkMind reads the page title and description and matches category keywords. If reading fails, enter details and choose categories manually. Batch import accepts one URL per line; browser bookmark HTML files are also supported."),
-        t("2. 分类与星级关键词", "2. Categories and keyword stars") to t(
+        t("分类与星级关键词", "Categories and keyword stars") to t(
             "点管理分类打开独立窗口。填写分类名，选择图标与颜色，添加关键词。左侧三颗星分别代表 1、3、5 分；点击第几颗即可设定权重。网址可同时匹配多个分类。编辑分类名称会同步更新收藏标签；删除分类不会删除网址。",
             "Open Manage categories. Enter a name, choose an icon and color, and add keywords. Tap one, two or three stars for 1, 3 or 5 points. A URL can belong to multiple categories. Renaming categories updates bookmark tags; deleting categories does not delete bookmarks."),
-        t("3. 收藏与置顶", "3. Bookmarks and pinning") to t(
+        t("收藏与置顶", "Bookmarks and pinning") to t(
             "通过搜索框与分类标签筛选收藏。长按任意收藏卡片，或点右上角更多菜单，可打开网址、复制网址、编辑分类、置顶或删除。已置顶网址优先显示，图钉标识表示置顶状态，再点取消置顶即可恢复普通排序。删除网址后可通过撤销按钮恢复。",
             "Search and filter using category chips. Long-press a bookmark or open its More menu to open, copy, edit categories, pin or delete. Pinned bookmarks appear first in the current results and display a pin icon. Unpin from the same menu. Undo restores a recently deleted bookmark."),
-        t("4. 双布局与卡片样式", "4. Layouts and card styles") to t(
-            "设置 → 外观与布局 → 首页与卡片：A 极简风使用独立悬浮添加按钮；B 科技风显示资源库统计及快捷入口。紧凑、标准、详细卡片控制简介和匹配依据显示量。详细模式点匹配依据可展开评分。两种布局共享所有收藏数据。",
+        t("双布局与卡片样式", "Layouts and card styles") to t(
+            "设置 → 外观与布局 → 首页与卡片：A 极简风使用独立悬浮添加按钮；B 科技风显示资源库统计及快捷入口。极简列表、紧凑、标准、详细卡片控制简介和匹配依据显示量。详细模式点匹配依据可展开评分。两种布局共享所有收藏数据。",
             "Settings > Appearance > Home and cards: A uses a minimal design and a separate Add button; B displays statistics and quick actions. Compact, Standard and Detailed change the amount of description and match details. Tap Match details in detailed mode. Both layouts share the same bookmarks."),
-        t("5. 主题模式与取色", "5. Theme and custom colors") to t(
+        t("主题模式与取色", "Theme and custom colors") to t(
             "设置 → 外观与布局 → 主题与外观，可选跟随系统、浅色、深色，以及八种预设主题。使用 HSV 取色器调整色相、饱和度和明度，也可以直接输入 #RRGGBB。预览色块显示所选颜色。输入方案名称即可保存配色及布局，点方案名称恢复；背景图片独立管理。",
             "Settings > Appearance > Theme & appearance: choose system, light or dark plus eight presets. HSV sliders control hue, saturation and brightness; you can also enter #RRGGBB. The swatch previews the chosen color. Name and save an appearance preset and tap its name to restore; wallpapers are managed separately."),
-        t("6. 背景图片与构图", "6. Wallpaper and composition") to t(
+        t("背景图片与构图", "Wallpaper and composition") to t(
             "外观中先选全屏背景或顶部封面，再选择图片并裁剪。编辑器按对应宽高比显示选区；双指缩放，拖动改变显示位置，也可拖动缩放滑块。旋转按钮每次旋转 90°，重置恢复初始位置。预览查看构图及简化界面，应用后才保存。重新调整构图可使用留存的原始图片，改变背景模式后也可重新裁剪。",
             "Choose Full background or Top cover, then select and crop an image. The crop frame follows the chosen aspect ratio. Pinch or use the zoom slider, drag to reframe, rotate in 90-degree increments, or reset. Preview shows composition with simplified UI; Apply saves it. Reframe reuses the retained image. Recrop after changing background modes."),
-        t("7. 透明度与文字可读性", "7. Opacity and readability") to t(
+        t("透明度与文字可读性", "Opacity and readability") to t(
             "全局组件不透明度影响首页资源库、搜索框、分类框及收藏卡片，0% 只保留独立保护效果，100% 为实色。添加按钮保持清晰的实色，设置页使用同色系实色卡片。弹窗透明度单独控制。自动文字适配使用全图亮度和统一黑白文字，文字保护混入单层卡片颜色，不增加逐条阴影。背景模糊在调整后预先生成静态图片。",
             "Global opacity affects the library panel, search, categories and bookmarks. At 0% only independent protection remains; 100% is a solid panel. The Add button stays opaque and settings use solid panels of the same palette. Dialog opacity is separate. Auto contrast uses overall wallpaper brightness and consistent ink. Text protection blends into a single panel color; wallpaper blur is pre-rendered."),
-        t("8. 其他设置", "8. Other settings") to t(
+        t("其他设置", "Other settings") to t(
             "设置可切换中英文、关闭触觉反馈、关闭网站图标自动访问。网站图标只尝试访问该网站域名，加载失败显示默认图标。背景模糊在 Android 12 及以上支持。",
             "Switch Chinese/English, turn haptics off or disable website icons in Settings. Icons are requested from the website origin; failed requests show a fallback icon. Wallpaper blur is pre-rendered as a fixed image."),
-        t("9. 备份、恢复与升级", "9. Backup, restore and upgrades") to t(
+        t("备份、恢复与升级", "Backup, restore and upgrades") to t(
             "设置 → 数据与备份 → 导出备份，选择安全的位置保存 JSON。包含网址、分类、关键词、置顶状态、外观和背景图片。导入会合并网址和标签，不删除现有收藏，并应用备份外观。备份可能含私人网址，请勿公开分享。升级前先导出，签名冲突时不要直接卸载旧版。",
             "Settings > Backup & restore > Export backup, then save the JSON somewhere private. It contains URLs, categories, keywords, pins, appearance and wallpaper. Import merges bookmarks and tags without deleting existing bookmarks and applies backed-up appearance. Keep backups private. Export before upgrading; do not uninstall on a signing conflict."),
-        t("如何打开、查看或编辑收藏？","Open, inspect or edit a bookmark") to t("紧凑模式点按打开，长按后选网站详情或编辑。标准模式点图标或标题打开，点卡片其他区域展开备注。详细模式点匹配依据查看评分。","In compact mode tap to open and hold for details or editing. In standard mode tap the title to visit and the rest to expand. Detailed cards let you expand match scores."),
+        t("如何打开、查看或编辑收藏？","Open, inspect or edit a bookmark") to t("极简列表和紧凑模式点按打开，长按后选网站详情或编辑。标准模式点图标或标题打开，点卡片其他区域展开备注。详细模式点匹配依据查看评分。","In minimal and compact modes tap to open and hold for details or editing. In standard mode tap the title to visit and the rest to expand. Detailed cards let you expand match scores."),
         t("如何搜索备注和标签？","How do I search notes and tags?") to t("输入标题片段或备注，可用空格组合不同字段。#开发 搜索标签，@工具 搜索分类。短词优先精确匹配，较长的英文标题允许轻微拼写错误。","Use fragments or combine terms with spaces. #design searches tags and @tools searches collections. Longer English terms tolerate small typos."),
         t("如何批量整理、排序和撤销？","Batch edit, sort and undo") to t("长按网址可加入稍后阅读、编辑或替换链接。分类栏旁的更多菜单支持批量编辑、智能清理、撤销。分类管理可合并分类。排序支持访问频率和最近访问。设置→数据与备份可导出 HTML 书签。","Long-press bookmarks to read later, edit or replace a URL. The collection menu has batch edit, inactivity review and undo. Manage categories to merge, sort by visits or recency, and export HTML from Backups."),
         t("如何添加桌面小组件？","How to add home-screen widgets?") to t("长按手机桌面空白处（或双指捏合），选择小组件或窗口小工具，搜索 LinkMind。选择常用网址 2×2、分类收藏 4×2 或快捷操作 4×1，拖到桌面。在配置页预览组件，选择内容、材质、颜色与透明度，点保存。组件右上角设置可重新配置；快捷操作也可通过支持的桌面重配置入口编辑。不同桌面支持的预览方式和尺寸略有差异。","Long-press an empty home-screen area, find Widgets, then LinkMind. Place Favorites (2×2), Category (4×2), or Actions (4×1). Preview, choose content, material, color and opacity, then Save. Use the gear or launcher reconfigure option when supported. Launcher previews and sizes vary."),
-        t("如何切换卡片材质？","How to switch card material?") to t("设置 → 外观与布局 → 主题与外观 → 卡片材质。可选哑光或轻透玻璃；玻璃使用静态渐变和边缘高光，不实时折射或模糊。可通过背景模糊调节整张壁纸的柔和度。","Settings → Appearance → Theme & appearance → Card material. Matte or light glass. Glass uses fixed gradients and edge highlights rather than live refraction or blur. Use wallpaper blur for a softer background."),
+        t("如何切换卡片材质？","How to switch card material?") to t("设置 → 外观与布局 → 主题与外观 → 卡片材质。可选哑光、纸感极简或轻透玻璃；玻璃使用静态渐变和边缘高光，不实时折射或模糊。可通过背景模糊调节整张壁纸的柔和度。","Settings → Appearance → Theme & appearance → Card material. Matte, paper or light glass. Glass uses fixed gradients and edge highlights rather than live refraction or blur. Use wallpaper blur for a softer background."),
         t("为什么网址还没检测？","Why are checks pending?") to t("网址管理 → 自动检测。系统在设备空闲、电量充足且满足所选网络和充电条件时调度，不保证立即运行。仅检查公开 HTTPS，跳过部分敏感链接。只发送 HEAD，不读取正文。三天分别收到 404 或 410 才标记疑似失效。橙点待复查，黄点受限，红点疑似失效。","Link health → Automatic checks. Idle, battery and selected charging and network conditions must be met. Android sets the time. Only public HTTPS pages are eligible. HEAD requests skip page bodies. Three 404 or 410 responses on separate dates trigger a red warning. Amber means retry, yellow means restricted."),
-        t("如何找回单词卡片？","Where is the word card?") to t("设置 → 单词时光，开启首页显示。点击词库名切换级别，点击单词展开短语和例句。清缓存只删除下载的词包。","Open Word moments and enable the card. Tap the deck name to switch, or the word for examples. Clearing cache only removes downloads."),
-        t("V1.8 · 流转","V1.8 · Flow") to t("浏览器点分享，选 LinkMind。极速模式遇到重复、失败或需要确认的推荐会暂停。搜索支持片段、拼写容错、空格组合、#标签和 @分类。编辑收藏时可添加备注和标签。手动分类将作为本机学习样本，设置里可暂停或清空。备份时可分别选择收藏、外观和进度。每日快照仅保存在应用内，卸载前请导出。","Share a web link to LinkMind. Fast saving pauses for duplicates, failures or uncertain suggestions. Search by fragments, typos, space-separated terms, #tag or @category. Edit a bookmark to add notes and tags. Manual choices train local suggestions. Pause or clear training in Settings. Choose links, theme or progress when exporting. Local snapshots disappear on uninstall."),
+        t("如何找回单词卡片？","Where is the word card?") to t("设置 → 单词时光，开启单词卡片。点击词库名切换级别，点击单词展开短语和例句。清缓存只删除下载的词包。","Open Word moments and enable the card. Tap the deck name to switch, or the word for examples. Clearing cache only removes downloads."),
+        t("如何使用系统分享和本地学习？","How to share and use local learning?") to t("浏览器点分享，选 LinkMind。极速模式遇到重复、失败或需要确认的推荐会暂停。搜索支持片段、拼写容错、空格组合、#标签和 @分类。编辑收藏时可添加备注和标签。手动分类将作为本机学习样本，设置里可暂停或清空。备份时可分别选择收藏、外观和进度。每日快照仅保存在应用内，卸载前请导出。","Share a web link to LinkMind. Fast saving pauses for duplicates, failures or uncertain suggestions. Search by fragments, typos, space-separated terms, #tag or @category. Edit a bookmark to add notes and tags. Manual choices train local suggestions. Pause or clear training in Settings. Choose links, theme or progress when exporting. Local snapshots disappear on uninstall."),
     )
 
-    val shown=chapters.filter { (a,b)->query.trim().split(" ").all { (a+" "+b).contains(it,true) } }
-    if(shown.isEmpty())Text(t("没有找到，试试更短的关键词。","No results. Try a shorter term."))
-    shown.forEach { (title,body)->key(title,query.isBlank()){ Group(title,false){Text(body)} } }
+    val dock=t("如何使用书签导航？","How to use bookmark navigation?") to t("首页没有选中书签。底部可进入分类管理、星图、稍后阅读和设置；返回首页后书签恢复平齐。设置 → 外观与布局 可关闭书签导航、关闭滚动自动隐藏或启用主题配色。","The home screen has no selected bookmark. Open categories, stars, reading list or settings from the dock. Return to home to align all tabs. Appearance lets you disable the dock, auto-hide or use theme colors.")
+    val groups=listOf(
+        t("收藏与分类","Bookmarks and categories") to listOf(chapters[0],chapters[9],chapters[2],chapters[10],chapters[1],chapters[11],chapters[16]),
+        t("外观与个性化","Appearance and personalization") to listOf(dock,chapters[3],chapters[4],chapters[5],chapters[6],chapters[13],chapters[12]),
+        t("数据与其他功能","Data and other functions") to listOf(chapters[8],chapters[14],chapters[15],chapters[7])
+    )
+    var count=0
+    groups.forEach{(title,entries)->
+        val shown=entries.filter{(a,b)->query.trim().split(" ").all{(a+" "+b).contains(it,true)}}
+        if(shown.isNotEmpty()){
+            count+=shown.size
+            Text(title,style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(top=6.dp,start=4.dp))
+            shown.forEach{(topic,body)->key(topic,query.isBlank()){Group(topic,false){Text(body)}}}
+        }
+    }
+    if(count==0)Text(t("没有找到，试试更短的关键词。","No results. Try a shorter term."))
+
 }
 
 

@@ -28,7 +28,7 @@ val headings=listOf("设置","使用说明与帮助","外观与布局","收藏�
 val headingsEn=listOf("Settings","Help & guide","Appearance","Saving & categories","Link health","Interaction","Word moments","Backups","Language","About LinkMind")
 @Composable fun SettingsIndex(en:Boolean,go:(Int)->Unit){
     val icons=listOf(Icons.Default.HelpOutline,Icons.Default.Palette,Icons.Default.Bookmarks,Icons.Default.Language,Icons.Default.AutoAwesome,Icons.Default.School,Icons.Default.Backup,Icons.Default.Translate,Icons.Default.Info)
-    val notes=if(en)listOf("Quick start, search, FAQ","Layout, cards, wallpaper and colors","Sharing, keywords and learning","Checks, duplicates and management","Animation, haptics and greetings","Vocabulary, progress and cache","Export, restore and local snapshots","English","V2.3") else listOf("快速入门、功能说明、常见问题","布局、卡片、壁纸与配色","分享、关键词与自学习","检测、去重与收藏管理","动画、触觉反馈与问候","词库、学习进度与缓存","导出、恢复与本机快照","简体中文","V2.3")
+    val notes=if(en)listOf("Quick start, search, FAQ","Layout, cards, wallpaper and colors","Sharing, keywords and learning","Checks, duplicates and management","Animation, haptics and greetings","Vocabulary, progress and cache","Export, restore and local snapshots","English","V2.4") else listOf("快速入门、功能说明、常见问题","布局、卡片、壁纸与配色","分享、关键词与自学习","检测、去重与收藏管理","动画、触觉反馈与问候","词库、学习进度与缓存","导出、恢复与本机快照","简体中文","V2.4")
     listOf(1..1,2..6,7..9).forEach { group->
         Surface(shape=LinkMindPanelShape,color=MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 0.dp) {
             Column { group.forEach { n->
@@ -36,7 +36,7 @@ val headingsEn=listOf("Settings","Help & guide","Appearance","Saving & categorie
                 Row(Modifier.fillMaxWidth().clickable(interactionSource = source, indication = LocalIndication.current) {go(n)}.padding(horizontal=16.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(14.dp)) {
                     Icon(icons[n-1],null,tint=if(n == 1) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                     Column(Modifier.weight(1f)){
-                        Text((if(en)headingsEn else headings)[n],style=MaterialTheme.typography.titleMedium)
+                        Text((if(en)headingsEn else headings)[n],style=MaterialTheme.typography.titleMedium.copy(fontWeight=androidx.compose.ui.text.font.FontWeight.Medium))
                         Text(notes[n-1],style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Icon(Icons.Default.ChevronRight,null, modifier = Modifier.linkMindPressMotion(source))

@@ -120,22 +120,17 @@ private fun palette(ctx:Context,o:WidgetOptions):WidgetPalette {
     val ink=if(light)0xff15233b.toInt()else 0xfff4f7fc.toInt()
     return WidgetPalette(base,ink,mix(ink,base,.28f),if(light)0xff345b8d.toInt()else 0xffb3d4ff.toInt(),o.material=="glass",o.alpha.coerceIn(50,100))
 }
+/** The host clips the rectangular bitmap with a native dp-radius outline.
+ *  Rescaling the gradient cannot distort that outline. */
 private fun widgetBackground(w:Int,h:Int,p:WidgetPalette):Bitmap {
     val bitmap=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
     val canvas=Canvas(bitmap)
     val alpha=p.opacity*255/100
-    val radius=(minOf(w,h)*.18f).coerceAtMost(w*.12f)
-    val rect=RectF(1f,1f,w-1f,h-1f)
     val paint=Paint(Paint.ANTI_ALIAS_FLAG)
     if(p.glass){
-        paint.shader=LinearGradient(0f,0f,w.toFloat(),h.toFloat(),intArrayOf(withAlpha(mix(p.base,AColor.WHITE,.18f),alpha),withAlpha(p.base,alpha),withAlpha(mix(p.base,0xff101c32.toInt(),.17f),alpha)),floatArrayOf(0f,.49f,1f),Shader.TileMode.CLAMP)
-        canvas.drawRoundRect(rect,radius,radius,paint)
-        paint.shader=LinearGradient(0f,0f,w.toFloat(),h.toFloat(),intArrayOf(0x99ffffff.toInt(),0x10ffffff,0x556f92c8),null,Shader.TileMode.CLAMP)
-        paint.strokeWidth=1.5f;paint.style=Paint.Style.STROKE
-        canvas.drawRoundRect(rect,radius,radius,paint)
-    }else{
-        paint.color=withAlpha(p.base,alpha);canvas.drawRoundRect(rect,radius,radius,paint)
-    }
+        paint.shader=LinearGradient(0f,0f,w.toFloat(),h.toFloat(),intArrayOf(withAlpha(mix(p.base,AColor.WHITE,.12f),alpha),withAlpha(p.base,alpha),withAlpha(mix(p.base,0xff101c32.toInt(),.10f),alpha)),floatArrayOf(0f,.49f,1f),Shader.TileMode.CLAMP)
+    }else paint.color=withAlpha(p.base,alpha)
+    canvas.drawRect(0f,0f,w.toFloat(),h.toFloat(),paint)
     return bitmap
 }
 private fun widgetType(name:String)=when(name){CategoryWidget::class.java.name->"category";ActionsWidget::class.java.name->"actions";else->"favorites"}

@@ -32,14 +32,14 @@ jobs:
       - name: Verify APK signature
         run: '"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk'
       - name: Name installable APK
-        run: mv app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/LinkMind-V2.3.apk
+        run: mv app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/LinkMind-V2.4.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: LinkMind-V2.3
+          name: LinkMind-V2.4
           if-no-files-found: error
-          path: app/build/outputs/apk/release/LinkMind-V2.3.apk
+          path: app/build/outputs/apk/release/LinkMind-V2.4.apk
   preview:
-    if: github.ref == 'refs/heads/release/v2.3-material-widgets' && github.event_name == 'push'
+    if: github.ref == 'refs/heads/release/v2.4-bookmark' && github.event_name == 'push'
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -48,11 +48,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: LinkMind-V2.3
+          name: LinkMind-V2.4
       - name: Publish tested preview
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          git archive --format=zip --prefix=LinkMind-V2.3/ -o LinkMind-V2.3-source.zip HEAD
-          sha256sum LinkMind-V2.3.apk LinkMind-V2.3-source.zip > LinkMind-V2.3-SHA256SUMS.txt
-          gh release create v2.3-material-widgets LinkMind-V2.3.apk LinkMind-V2.3-source.zip LinkMind-V2.3-SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "LinkMind V2.3" --notes "可选轻透玻璃、桌面小组件重设计、自定义颜色与实时配置预览，系统选择器多级预览兼容，搜索置顶和帮助页统一。"
+          git archive --format=zip --prefix=LinkMind-V2.4/ -o LinkMind-V2.4-source.zip HEAD
+          sha256sum LinkMind-V2.4.apk LinkMind-V2.4-source.zip > LinkMind-V2.4-SHA256SUMS.txt
+          gh release create v2.4-bookmark LinkMind-V2.4.apk LinkMind-V2.4-source.zip LinkMind-V2.4-SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "LinkMind V2.4" --notes "书签导航、极简首页、纸感材质、壁纸取色、添加面板、分类排序、帮助分组与桌面小组件圆角修复。"

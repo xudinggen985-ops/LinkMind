@@ -79,11 +79,11 @@ internal val LocalPanelMaterial = staticCompositionLocalOf { "matte" }
 /** Cached optical surface: gradient fill and narrow edge, without framebuffer or live blur. */
 private fun Modifier.lightGlass(tint:Color, dark:Boolean):Modifier=drawWithCache {
     val radius=16.dp.toPx().coerceAtMost(size.minDimension/2)
-    val top=lerp(tint,Color.White.copy(alpha=tint.alpha),if(dark).07f else .19f)
-    val bottom=lerp(tint,Color(if(dark)0xff080f1d else 0xff839ab8).copy(alpha=tint.alpha),if(dark).17f else .12f)
+    val top=lerp(tint,Color.White.copy(alpha=tint.alpha),if(dark).05f else .12f)
+    val bottom=lerp(tint,Color(if(dark)0xff080f1d else 0xff839ab8).copy(alpha=tint.alpha),if(dark).13f else .07f)
     val fill=Brush.verticalGradient(listOf(top,tint,bottom))
-    val rim=Brush.linearGradient(listOf(Color.White.copy(alpha=if(dark).25f else .65f),Color.White.copy(alpha=.08f),Color(if(dark)0xff85a5cb else 0xff667b97).copy(alpha=if(dark).22f else .34f)),start=Offset.Zero,end=Offset(size.width,size.height))
-    val line=.8.dp.toPx()
+    val rim=Brush.linearGradient(listOf(Color.White.copy(alpha=if(dark).16f else .34f),Color.White.copy(alpha=.08f),Color(if(dark)0xff85a5cb else 0xff667b97).copy(alpha=if(dark).13f else .17f)),start=Offset.Zero,end=Offset(size.width,size.height))
+    val line=.55.dp.toPx()
     onDrawBehind {
         drawRoundRect(fill,cornerRadius=CornerRadius(radius))
         if(size.width>line&&size.height>line)drawRoundRect(rim,topLeft=Offset(line/2,line/2),size=Size(size.width-line,size.height-line),cornerRadius=CornerRadius((radius-line/2).coerceAtLeast(0f)),style=Stroke(line))
@@ -96,7 +96,12 @@ internal fun MattePanel(
     tint: Color = MaterialTheme.colorScheme.surfaceContainer,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val surface=if(LocalPanelMaterial.current=="glass") modifier.lightGlass(tint,MaterialTheme.colorScheme.surface.luminance()<.35f) else modifier.background(tint,LinkMindPanelShape)
+    val dark=MaterialTheme.colorScheme.surface.luminance()<.35f
+    val surface=when(LocalPanelMaterial.current){
+        "glass"->modifier.lightGlass(tint,dark)
+        "paper"->modifier.background(lerp(tint,Color(if(dark)0xff302b27 else 0xfff0e5d0).copy(alpha=tint.alpha),.26f),LinkMindPanelShape)
+        else->modifier.background(tint,LinkMindPanelShape)
+    }
     Box(surface,content=content)
 }
 
