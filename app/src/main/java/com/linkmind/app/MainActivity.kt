@@ -849,7 +849,6 @@ private fun LinkMindApp(startup: StartupWallpaper?, widgetRoute:String, routeCon
                         3->{page=0;showSettings=true}
                     }
                 }
-            }
         }) { padding ->
             // Native edge rendering remains intact, but actual scroll gets the first chance at every delta.
             // No gesture interception or per-item scaling.
