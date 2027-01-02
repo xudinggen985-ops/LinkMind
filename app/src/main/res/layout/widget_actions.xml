@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent">
+  <ImageView android:id="@+id/widget_background" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:src="@drawable/widget_preview_bg" android:contentDescription="@null"/>
+  <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:padding="8dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal">
+      <LinearLayout android:id="@+id/widget_tile1" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical" android:padding="2dp">
+        <TextView android:id="@+id/widget_badge1" android:layout_width="36dp" android:layout_height="28dp" android:gravity="center" android:text="+" android:textColor="#1B201D" android:textSize="23sp" android:textStyle="bold"/>
+        <TextView android:id="@+id/widget_label1" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:maxLines="1" android:ellipsize="end" android:text="LinkMind" android:textColor="#1B201D" android:textSize="11sp"/>
+      </LinearLayout>
+      <LinearLayout android:id="@+id/widget_tile2" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical" android:padding="2dp">
+        <TextView android:id="@+id/widget_badge2" android:layout_width="36dp" android:layout_height="28dp" android:gravity="center" android:text="+" android:textColor="#1B201D" android:textSize="23sp" android:textStyle="bold"/>
+        <TextView android:id="@+id/widget_label2" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:maxLines="1" android:ellipsize="end" android:text="LinkMind" android:textColor="#1B201D" android:textSize="11sp"/>
+      </LinearLayout>
+      <LinearLayout android:id="@+id/widget_tile3" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical" android:padding="2dp">
+        <TextView android:id="@+id/widget_badge3" android:layout_width="36dp" android:layout_height="28dp" android:gravity="center" android:text="+" android:textColor="#1B201D" android:textSize="23sp" android:textStyle="bold"/>
+        <TextView android:id="@+id/widget_label3" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:maxLines="1" android:ellipsize="end" android:text="LinkMind" android:textColor="#1B201D" android:textSize="11sp"/>
+      </LinearLayout>
+      <LinearLayout android:id="@+id/widget_tile4" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical" android:padding="2dp">
+        <TextView android:id="@+id/widget_badge4" android:layout_width="36dp" android:layout_height="28dp" android:gravity="center" android:text="+" android:textColor="#1B201D" android:textSize="23sp" android:textStyle="bold"/>
+        <TextView android:id="@+id/widget_label4" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:maxLines="1" android:ellipsize="end" android:text="LinkMind" android:textColor="#1B201D" android:textSize="11sp"/>
+      </LinearLayout>
+    </LinearLayout>
+  </LinearLayout>
+</FrameLayout>

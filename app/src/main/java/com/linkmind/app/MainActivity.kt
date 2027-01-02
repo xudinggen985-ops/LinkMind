@@ -100,7 +100,8 @@ data class Category(val name: String, val keywords: List<String>, val symbol: St
 data class SavedLink(
     val url: String, val title: String, val description: String,
     val categories: List<String>, val addedAt: Long = System.currentTimeMillis(), val pinned: Boolean = false, val note:String="", val labels:List<String> = emptyList(), val trained:Boolean=false,
-    val alias: String = "", val introduction: String = ""
+    val alias: String = "", val introduction: String = "",
+    val readLater:Boolean=false, val lastVisit:Long=0L, val visits:Int=0
 ) {
     val shortName: String = shortenWebsiteName(title, url)
     val displayName: String = alias.trim().ifBlank { shortName }
@@ -108,9 +109,14 @@ data class SavedLink(
 }
 
 class MainActivity : ComponentActivity() {
+    private var widgetRoute by mutableStateOf("")
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent); setIntent(intent); widgetRoute=intent.getStringExtra("widgetRoute").orEmpty()
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
+        widgetRoute=intent.getStringExtra("widgetRoute").orEmpty()
         var firstContentReady = false
         splash.setKeepOnScreenCondition { !firstContentReady }
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -125,7 +131,7 @@ class MainActivity : ComponentActivity() {
                 prepareStartupWallpaper(applicationContext)
             }
             setContent {
-                LinkMindApp(startup)
+                LinkMindApp(startup,widgetRoute){widgetRoute="";intent.removeExtra("widgetRoute")}
                 SideEffect {
                     firstContentReady = true
                     // The remembered UI state owns the bitmap now; don't pin the
@@ -149,7 +155,7 @@ fun loadLinks(context: Context): MutableList<SavedLink> {
                 val a = o.getJSONArray("categories")
                 List(a.length()) { j -> a.optString(j) }.filter { it.isNotBlank() }
             } else o.optString("category").split("|").filter { it.isNotBlank() }.ifEmpty { listOf("未分类") },
-            addedAt = o.optLong("addedAt", System.currentTimeMillis()), pinned = o.optBoolean("pinned", false), note=o.optString("note"), labels=o.readLabels(), trained=o.optBoolean("trained"), alias=o.optString("alias"), introduction=o.optString("introduction")
+            addedAt = o.optLong("addedAt", System.currentTimeMillis()), pinned = o.optBoolean("pinned", false), note=o.optString("note"), labels=o.readLabels(), trained=o.optBoolean("trained"), alias=o.optString("alias"), introduction=o.optString("introduction"), readLater=o.optBoolean("readLater"), lastVisit=o.optLong("lastVisit"), visits=o.optInt("visits").coerceAtLeast(0)
         )
     }
 }
@@ -158,6 +164,7 @@ fun saveLinks(context: Context, links: List<SavedLink>) {
     links.forEach { arr.put(JSONObject().put("url", it.url).put("title", it.title)
         .put("description", it.description).put("categories", JSONArray(it.categories)).put("addedAt", it.addedAt).put("pinned", it.pinned).details(it)) }
     context.getSharedPreferences("linkmind", Context.MODE_PRIVATE).edit().putString("links", arr.toString()).apply()
+    WidgetRefresh.request(context)
 }
 fun loadCategories(context: Context): MutableList<Category> {
     val raw = context.getSharedPreferences("linkmind", Context.MODE_PRIVATE).getString("categories", null)
@@ -177,6 +184,7 @@ fun saveCategories(context: Context, categories: List<Category>) {
     val arr = JSONArray()
     categories.forEach { arr.put(JSONObject().put("name", it.name).put("keywords", it.keywords.joinToString("|")).put("symbol", it.symbol).put("color", it.color)) }
     context.getSharedPreferences("linkmind", Context.MODE_PRIVATE).edit().putString("categories", arr.toString()).apply()
+    WidgetRefresh.request(context)
 }
 private fun keyword(raw: String): Pair<String, Int> {
     val stars = raw.takeWhile { it == '★' || it == '*' }.length.coerceIn(1, 3)
@@ -222,7 +230,7 @@ private fun readableOn(color: Color): Color =
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
-private fun LinkMindApp(startup: StartupWallpaper?) {
+private fun LinkMindApp(startup: StartupWallpaper?, widgetRoute:String, routeConsumed:()->Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var links by remember { mutableStateOf(loadLinks(context).toList()) }
@@ -307,12 +315,25 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
     fun visit(link:SavedLink) {
         if(link.url.startsWith("https://",true)||link.url.startsWith("http://",true)) {
             runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,Uri.parse(link.url))) }.onSuccess {
+                val updated=links.map { if(it.url==link.url)it.copy(lastVisit=System.currentTimeMillis(),visits=(it.visits.toLong()+1).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) else it }
+                links=updated;saveLinks(context,updated)
                 recentVisits=(listOf(link.url)+recentVisits).distinct().take(5)
                 if(searchText.isNotBlank())recentTerms=(listOf(searchText.trim())+recentTerms).distinct().take(5)
             }
         }
     }
     var selectedCategory by remember { mutableStateOf("全部") }
+    var laterOnly by remember { mutableStateOf(false) }
+    var searchAll by remember { mutableStateOf(false) }
+    var sortMode by remember { mutableStateOf(flow.getString("bookmark_sort","default")?:"default") }
+    var manageMenu by remember { mutableStateOf(false) }
+    var sortMenu by remember { mutableStateOf(false) }
+    var batchEdit by remember { mutableStateOf(false) }
+    var cleanup by remember { mutableStateOf(false) }
+    var mergeCategoriesOpen by remember { mutableStateOf(false) }
+    var undoOpen by remember { mutableStateOf(false) }
+    var widgetSearch by remember { mutableStateOf(false) }
+    var changeHistory by remember { mutableStateOf(readChanges(context)) }
     var status by remember { mutableStateOf(if (startup?.failed == true) t("自定义壁纸无法读取，请在外观中重新选择。","Wallpaper could not be read. Choose it again in Appearance.") else "添加网址，LinkMind 会尝试读取网页信息并自动分类。") }
     var busy by remember { mutableStateOf(false) }
     var showCategoryEditor by remember { mutableStateOf(false) }
@@ -342,6 +363,21 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
     fun updateCategories(newCategories: List<Category>) {
         categories = newCategories
         saveCategories(context, newCategories)
+    }
+    fun commitManagement(label:String, next:List<SavedLink>, nextCats:List<Category> = categories):ChangeEntry? {
+        val change=changeEntry(label,links,next,categories,nextCats)?:return null
+        changeHistory=(listOf(change)+changeHistory).take(15);saveChanges(context,changeHistory)
+        if(nextCats!=categories)updateCategories(nextCats)
+        if(next!=links)updateLinks(next)
+        return change
+    }
+    fun undoManaged(entry:ChangeEntry) {
+        val restored=undoChange(entry,links,categories)
+        if(restored==null){android.widget.Toast.makeText(context,t("相关内容已更改，无法安全撤销。","Related content changed; cannot safely undo."),android.widget.Toast.LENGTH_SHORT).show();return}
+        changeHistory=changeHistory.filterNot{it==entry};saveChanges(context,changeHistory)
+        if(restored.second!=categories)updateCategories(restored.second)
+        if(restored.first!=links)updateLinks(restored.first)
+        if(selectedCategory!="全部"&&selectedCategory!="未分类"&&categories.none{it.name==selectedCategory})selectedCategory="全部"
     }
     var pending by remember { mutableStateOf(emptyList<SavedLink>()) }
     fun review(items: List<SavedLink>) {
@@ -505,14 +541,11 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
     var pendingBackup by remember { mutableStateOf<JSONObject?>(null) }
     fun feedback() { if (haptics) haptic.performHapticFeedback(HapticFeedbackType.LongPress) }
     fun removeLink(link: SavedLink) {
-        val oldIndex = links.indexOfFirst { it.url == link.url }
-        updateLinks(links.filterNot { it.url == link.url })
+        val change=commitManagement(t("删除：","Deleted: ")+link.displayName,links.filterNot{it.url==link.url})?:return
         feedback()
         scope.launch {
-            val result = snackbar.showSnackbar(t("已删除收藏", "Bookmark removed"), t("撤销", "Undo"), duration = SnackbarDuration.Short)
-            if (result == SnackbarResult.ActionPerformed && links.none { it.url == link.url }) {
-                updateLinks(links.toMutableList().apply { add(oldIndex.coerceIn(0, size), link) })
-            }
+            val result=snackbar.showSnackbar(t("已删除收藏","Bookmark removed"),t("撤销","Undo"),duration=SnackbarDuration.Short)
+            if(result==SnackbarResult.ActionPerformed && change in changeHistory)undoManaged(change)
         }
     }
     var showingScores by remember { mutableStateOf(setOf<String>()) }
@@ -575,6 +608,15 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
             } catch (_: Exception) { backupStatus = t("备份失败", "Backup failed") }
         }
     }
+    val exportHtml = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/html")) { uri ->
+        if(uri!=null) scope.launch {
+            val current=links;val currentCats=categories
+            val ok=withContext(Dispatchers.IO){runCatching{
+                context.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use{it.write(bookmarkHtml(current,currentCats))}?:error("Cannot write HTML")
+            }.isSuccess}
+            backupStatus=if(ok)t("HTML 书签导出成功","HTML bookmarks exported")else t("HTML 书签导出失败","HTML export failed")
+        }
+    }
     val importBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
             try {
@@ -612,7 +654,7 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                     val o = la.getJSONObject(i); val tags = o.getJSONArray("categories")
                     val url = o.getString("url")
                     require(url.startsWith("https://") || url.startsWith("http://"))
-                    SavedLink(url, o.getString("title"), o.optString("description"), List(tags.length()) { j -> tags.getString(j) }.ifEmpty { listOf("未分类") }, o.optLong("addedAt", System.currentTimeMillis()), o.optBoolean("pinned", false),o.optString("note"),o.readLabels(),o.optBoolean("trained"),o.optString("alias"),o.optString("introduction"))
+                    SavedLink(url, o.getString("title"), o.optString("description"), List(tags.length()) { j -> tags.getString(j) }.ifEmpty { listOf("未分类") }, o.optLong("addedAt", System.currentTimeMillis()), o.optBoolean("pinned", false),o.optString("note"),o.readLabels(),o.optBoolean("trained"),o.optString("alias"),o.optString("introduction"),o.optBoolean("readLater"),o.optLong("lastVisit"),o.optInt("visits").coerceAtLeast(0))
                 }
                 val decoded = withContext(Dispatchers.IO) {
                     if (data.has("background")) {
@@ -666,7 +708,7 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                     protection = a.optString("protection", protection); outlineStrength = a.optDouble("outlineStrength", outlineStrength.toDouble()).toFloat().coerceIn(0f, 1f)
                     localShade = a.optDouble("localShade", localShade.toDouble()).toFloat().coerceIn(0f, .8f)
                     cropSpec = CropSpec(a.optDouble("cropZoom", 1.0).toFloat().coerceIn(1f, 6f), a.optDouble("cropX", .5).toFloat().coerceIn(0f, 1f), a.optDouble("cropY", .5).toFloat().coerceIn(0f, 1f), a.optInt("cropRotation", 0))
-                    context.getSharedPreferences("linkmind", 0).edit().putString("language", language).apply()
+                    context.getSharedPreferences("linkmind", 0).edit().putString("language", language).apply(); WidgetRefresh.request(context)
                 }
                 backupStatus = t("恢复完成，现有收藏已保留并合并。", "Restored. Existing bookmarks were retained and merged.")
             } catch (_: Exception) { backupStatus = t("恢复失败，请确认备份完整。", "Restore failed. Check backup integrity.") }
@@ -695,6 +737,7 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
             .putFloat("opacity", opacity).putFloat("blur", blur).putFloat("scrim", scrim).putBoolean("autoContrast", autoContrast).putString("textMode", textMode).putString("layout", layout).putString("density", density).putBoolean("haptics", haptics).putBoolean("favicons", favicons).putString("presets", presets).putFloat("dialogOpacity",dialogOpacity).putString("protection",protection).putFloat("outlineStrength",outlineStrength).putFloat("localShade",localShade).putFloat("cropZoom",cropSpec.zoom).putFloat("cropX",cropSpec.centerX).putFloat("cropY",cropSpec.centerY).putInt("cropRotation",cropSpec.rotation).apply()
     }
     val systemDark = isSystemInDarkTheme()
+    LaunchedEffect(mode,systemDark,language){WidgetRefresh.request(context)}
     val fullImage = imageMode == "full" && bitmap != null
     val source = if (fullImage) bitmap else null
     LaunchedEffect(source) {
@@ -747,10 +790,22 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
             }
         }
     }
-    val results by produceState<List<SavedLink>>(remember { searchLinks(links, "", "全部") },links,searchText,selectedCategory) {
-        val data=links;val query=searchText;val filter=selectedCategory
+    LaunchedEffect(widgetRoute) {
+        if(widgetRoute.isNotBlank()){
+            showSettings=false;searchText="";laterOnly=false;selectedCategory="全部"
+            when(widgetRoute) {
+                "add"->showAddDialog=true
+                "search"->widgetSearch=true
+                "later"->laterOnly=true
+                "recent"->{sortMode="recent";flow.edit().putString("bookmark_sort","recent").apply()}
+            }
+            routeConsumed()
+        }
+    }
+    val results by produceState<List<SavedLink>>(remember { searchLinks(links, "", "全部") },links,searchText,selectedCategory,laterOnly,searchAll,sortMode) {
+        val data=links;val query=searchText;val filter=if(searchAll&&query.isNotBlank())"全部" else selectedCategory
         if(query.isNotEmpty()) kotlinx.coroutines.delay(90)
-        value=withContext(Dispatchers.Default){ searchLinks(data,query,filter) }
+        value=withContext(Dispatchers.Default){sortBookmarks(searchLinks(if(laterOnly)data.filter{it.readLater}else data,query,filter),sortMode)}
     }
     MaterialTheme(colorScheme = scheme, shapes = LinkMindShapes) {
         CompositionLocalProvider(LocalContentColor provides scheme.onBackground, LocalImmersion provides immersion) {
@@ -841,16 +896,29 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                             TextButton(onClick = { feedback(); showCategoryEditor = true }) {
                                 Icon(Icons.Default.Add, null); ImmersiveText(t("管理分类", "Manage"))
                             }
+                            Box {
+                                IconButton({manageMenu=true}){Icon(Icons.Default.MoreVert,t("收藏管理","Bookmark tools"))}
+                                DropdownMenu(expanded=manageMenu,onDismissRequest={manageMenu=false}){
+                                    DropdownMenuItem(text={Text(t("批量编辑","Batch edit"))},onClick={manageMenu=false;batchEdit=true})
+                                    DropdownMenuItem(text={Text(t("智能清理","Review inactive"))},onClick={manageMenu=false;cleanup=true})
+                                    DropdownMenuItem(text={Text(t("撤销历史","Undo history"))},onClick={manageMenu=false;undoOpen=true})
+                                }
+                            }
                         }
                     }
                 }
                 item {
                     MattePanel(Modifier.fillMaxWidth(), tint = homeCard) {
                         TextField(searchText, { searchText = it }, modifier = Modifier.fillMaxWidth().onFocusChanged { searchActive=it.isFocused },
-                            placeholder = { ImmersiveText(t("搜索收藏", "Search bookmarks")) }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true,
+                            placeholder = { ImmersiveText(if(laterOnly)t("搜索稍后阅读","Search reading list") else if(selectedCategory!="全部"&&!searchAll)t("搜索 · ","Search · ")+localized(selectedCategory,en) else t("搜索收藏", "Search bookmarks")) }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true,
                             trailingIcon = { if (searchText.isNotEmpty()) IconButton({ searchText = "" }) { Icon(androidx.compose.material.icons.Icons.Default.Close, t("清空搜索","Clear search")) } },
                             shape = RoundedCornerShape(16.dp), colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
                                 focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
+                    }
+                }
+                if(searchText.isNotBlank() && selectedCategory!="全部" && !laterOnly) item {
+                    Row(verticalAlignment=Alignment.CenterVertically){
+                        Checkbox(searchAll,{searchAll=it});ImmersiveText(t("搜索全部分类","Search all categories"))
                     }
                 }
                 if(searchActive && searchText.isBlank() && (recentTerms.isNotEmpty() || recentVisits.isNotEmpty())) item {
@@ -866,8 +934,9 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                 item {
                     MattePanel(Modifier.fillMaxWidth(), tint = homeCard) {
                     LazyRow(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                         items((listOf("全部") + categories.map { it.name } + listOf("未分类")).distinct(), key = { it }) { name ->
-                            FilterChip(selected = selectedCategory == name, onClick = { selectedCategory = name; feedback() }, label = {
+                         item(key="reading_list_filter"){FilterChip(laterOnly,{laterOnly=!laterOnly;selectedCategory="全部";feedback()},{ImmersiveText(t("稍后阅读","Read later"))})}
+                         items((listOf("全部") + categories.map { it.name } + listOf("未分类")).distinct(), key = { "cat:$it" }) { name ->
+                            FilterChip(selected = !laterOnly && selectedCategory == name, onClick = { selectedCategory = name; laterOnly=false; searchAll=false; feedback() }, label = {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     val category = categories.find { it.name == name }
                                     category?.color?.takeIf { Regex("#[0-9a-fA-F]{6}").matches(it) }?.let { shade ->
@@ -880,13 +949,25 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                     }
                 }
                 }
+                item {
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                        ImmersiveText(t("${results.size} 个网址","${results.size} bookmarks"),modifier=Modifier.weight(1f),style=MaterialTheme.typography.bodySmall)
+                        Box {
+                            val options=listOf("default" to t("默认","Default"),"recent" to t("最近访问","Recent"),"frequent" to t("访问频率","Frequent"),"newest" to t("最新收藏","Newest"),"oldest" to t("最早收藏","Oldest"))
+                            TextButton({sortMenu=true}){ImmersiveText(t("排序 · ","Sort · ")+(options.find{it.first==sortMode}?.second?:options.first().second))}
+                            DropdownMenu(expanded=sortMenu,onDismissRequest={sortMenu=false}){
+                                options.forEach{(key,label)->DropdownMenuItem(text={Text(label)},onClick={sortMode=key;flow.edit().putString("bookmark_sort",key).apply();sortMenu=false})}
+                            }
+                        }
+                    }
+                }
                 val shown = results
                 if (shown.isEmpty()) item {
                     MattePanel(Modifier.fillMaxWidth(), tint = homeCard) {
                         Column(Modifier.fillMaxWidth().padding(vertical = 20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Icon(Icons.Default.Bookmarks, null, Modifier.size(44.dp))
                             ImmersiveText(if (links.isEmpty()) t("收藏从这里开始", "Your collection starts here") else t("没有匹配的收藏", "No matching bookmarks"), style = MaterialTheme.typography.titleMedium)
-                            TextButton(onClick = { if (links.isEmpty()) showAddDialog = true else { searchText = ""; selectedCategory = "全部" } }) { ImmersiveText(if (links.isEmpty()) t("添加第一个网址", "Add your first URL") else t("清除筛选", "Clear filters")) }
+                            TextButton(onClick = { if (links.isEmpty()) showAddDialog = true else { searchText = ""; selectedCategory = "全部"; laterOnly=false; searchAll=false } }) { ImmersiveText(if (links.isEmpty()) t("添加第一个网址", "Add your first URL") else t("清除筛选", "Clear filters")) }
                         }
                     }
                 }
@@ -899,7 +980,8 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                             Row(modifier=Modifier.heightIn(min=if(compact)52.dp else 44.dp).then(if(density=="standard")Modifier.combinedClickable(onClick={visit(link)},onLongClick={menuLink=link}) else Modifier), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 SiteIcon(link,favicons,dots && (!compact || compactDots),health[link.url]?.state?:SiteState.UNKNOWN,en, onlyConfirmed=compact)
                                 ImmersiveText(link.displayName, query=searchText, style = MaterialTheme.typography.titleMedium, maxLines = if (density == "compact") 1 else 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                                if (link.pinned) Icon(Icons.Filled.PushPin, t("已置顶", "Pinned"), modifier = Modifier.size(20.dp))
+                                if(link.readLater && !compact)Icon(Icons.Default.History,t("稍后阅读","Read later"),modifier=Modifier.size(18.dp))
+                                 if (link.pinned) Icon(Icons.Filled.PushPin, t("已置顶", "Pinned"), modifier = Modifier.size(20.dp))
                                 if(!compact)IconButton(onClick = { menuLink = link }) { Icon(Icons.Default.MoreVert, t("更多", "More")) }
                             }
                             if(!compact){
@@ -922,7 +1004,7 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                             }
                             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 link.categories.forEach { tag ->
-                                    AssistChip(onClick = { selectedCategory = tag }, label = { ImmersiveText(localized(tag,en)) })
+                                    AssistChip(onClick = { selectedCategory = tag;laterOnly=false;searchAll=false }, label = { ImmersiveText(localized(tag,en)) })
                                 }
                                 if(detail){
                                 Spacer(Modifier.width(8.dp))
@@ -972,7 +1054,13 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                 if(wordsVisible)key(backupStatus){WordMoments(en)}
                 SettingsIndex(en){page=it}
                 }
-                1->HelpPage(en)
+                1->{
+                    Group(t("如何添加桌面小组件","Add home-screen widgets"),true){
+                        Text(t("1. 返回手机桌面，长按空白处（或双指捏合）。\n2. 选择「小组件」或「窗口小工具」，搜索 LinkMind。\n3. 选择常用网址 2×2、分类收藏 4×2 或快捷操作 4×1，拖到桌面。\n4. 在配置页面选择网址或分类、主题和透明度，再点保存。小组件右上角设置可重新选择；快捷操作组件可长按并使用桌面重配置（支持时）。\n不同手机桌面的名称和尺寸略有差异。","1. On your home screen, long-press an empty area.\n2. Choose Widgets and find LinkMind.\n3. Select Favorites (2×2), Category (4×2), or Actions (4×1), then place it.\n4. Choose bookmarks or category, theme and opacity, then Save. Use the gear or the launcher's reconfigure option when supported. Launcher names and sizes vary."))
+                    }
+                    Group(t("高效收藏","Bookmark tools"),true){Text(t("长按网址可加入稍后阅读、编辑或替换链接。分类栏旁的更多菜单可批量编辑、智能清理或撤销；在分类管理中合并分类。排序支持访问频率和最近访问。设置→数据与备份可导出 HTML 书签。","Long-press a bookmark to read later, edit or replace its URL. The collection menu contains batch edit, inactivity review and undo. Manage categories to merge. Sort by frequency or recency. Settings → Backups exports HTML."))}
+                    HelpPage(en)
+                }
                 2->{
                 Group(t("首页与卡片","Home and cards"),true){
                 Text(t("界面布局", "Home layout"), style = MaterialTheme.typography.titleMedium)
@@ -1017,6 +1105,11 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                 }}
                 4->{
                     HealthPage(en,links,health,dots,compactDots,{dots=it;flow.edit().putBoolean("dots",it).apply()},{compactDots=it;flow.edit().putBoolean("compactDots",it).apply()}){detailsLink=it}
+                    Group(t("收藏管理","Bookmark management"),true){
+                        OutlinedButton({batchEdit=true},Modifier.fillMaxWidth()){Text(t("批量编辑","Batch edit"))}
+                        OutlinedButton({cleanup=true},Modifier.fillMaxWidth()){Text(t("智能清理","Review inactive"))}
+                        OutlinedButton({undoOpen=true},Modifier.fillMaxWidth()){Text(t("撤销历史","Undo history"))}
+                    }
                     Group(t("重复网址","Duplicates"),true){
                 OutlinedButton({scan=true},Modifier.fillMaxWidth()){Text(t("检查重复网址","Check duplicates"))}
                     }
@@ -1042,7 +1135,8 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                  Group(t("导出与恢复","Export and restore"),true){
                 Text(t("上次导出 · ","Last export · ")+dateLabel(last))
                      OutlinedButton({withLinks=true;withTheme=true;withProgress=true;training=true;study=true;chooseBackup=true},Modifier.fillMaxWidth()){Text(t("导出备份","Export backup"))}
-                OutlinedButton(onClick = { importBackup.launch(arrayOf("application/json", "text/*", "application/octet-stream")) }, modifier = Modifier.fillMaxWidth()) { Text(t("导入并合并备份", "Import and merge backup")) }
+                OutlinedButton({exportHtml.launch("LinkMind-bookmarks.html")},Modifier.fillMaxWidth()){Text(t("导出浏览器书签（HTML）","Export browser bookmarks (HTML)"))}
+                 OutlinedButton(onClick = { importBackup.launch(arrayOf("application/json", "text/*", "application/octet-stream")) }, modifier = Modifier.fillMaxWidth()) { Text(t("导入并合并备份", "Import and merge backup")) }
                 Text(t("备份包含私人网址、分类、主题及背景图片，请妥善保管。", "Backups include private URLs, categories, themes and background images. Keep them private."), style = MaterialTheme.typography.bodySmall)
                  }
                  Group(t("本机快照","Local snapshot"),false,t("仅在使用应用时生成。快照存放于应用内部，无法代替换机备份。","Created during use and stored privately. Export separately before uninstalling.")){
@@ -1059,7 +1153,7 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                 8->{
                 OutlinedButton(onClick = {
                     language = if (en) "zh" else "en"
-                    context.getSharedPreferences("linkmind", 0).edit().putString("language", language).apply()
+                    context.getSharedPreferences("linkmind", 0).edit().putString("language", language).apply(); WidgetRefresh.request(context)
                 }, modifier = Modifier.fillMaxWidth()) { Text(t("语言：简体中文", "Language: English")) }
                 }
                 9->{
@@ -1076,7 +1170,7 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                         easterPrefs.edit().putInt("version_taps", 0).apply()
                         showAnniversary = true
                     }
-                }) { Text("V2.1") }
+                }) { Text("V2.2") }
                 AnimatedVisibility(versionMessage) {
                     Text(t("这里什么都没有", "There is nothing here."), style = MaterialTheme.typography.bodySmall)
                 }
@@ -1099,6 +1193,22 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
             }
         }
         }
+        }
+        if(widgetSearch)AlertDialog(onDismissRequest={widgetSearch=false},title={Text(t("搜索收藏","Search bookmarks"))},text={OutlinedTextField(searchText,{searchText=it},Modifier.fillMaxWidth(),singleLine=true,label={Text(t("关键词","Keyword"))})},confirmButton={TextButton({widgetSearch=false}){Text(t("搜索","Search"))}},dismissButton={TextButton({widgetSearch=false;searchText=""}){Text(t("取消","Cancel"))}})
+        if(batchEdit||cleanup){
+            val candidateLinks=if(cleanup||showSettings)links else if(laterOnly)links.filter{it.readLater} else if(selectedCategory=="全部")links else links.filter{selectedCategory in it.categories}
+            BatchBookmarksDialog(candidateLinks,categories,en,cleanup,{batchEdit=false;cleanup=false}){urls,action,tags->
+                val next=if(action=="delete")links.filterNot{it.url in urls}else links.map{if(it.url in urls)changedCategories(it,tags,action=="append")else it}
+                commitManagement(if(action=="delete")t("批量删除","Batch delete") else t("批量分类","Batch categories"),next)
+                batchEdit=false;cleanup=false
+            }
+        }
+        if(undoOpen)UndoHistoryDialog(changeHistory,en,{undoOpen=false}){undoManaged(it)}
+        if(mergeCategoriesOpen)MergeCategoriesDialog(categories,en,{mergeCategoriesOpen=false}){source,target->
+            val merged=mergeCategories(links,categories,source,target)
+            commitManagement(t("合并分类：","Merged: ")+source+" → "+target,merged.first,merged.second)
+            if(selectedCategory==source)selectedCategory=target
+            mergeCategoriesOpen=false
         }
         if(success) Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) { SuccessBurst(en){success=false} }
         if(!success && badge>=0 && pending.isEmpty() && !showManualDialog) Badge(badge,en){badge=-1}
@@ -1279,10 +1389,9 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                                             }
                                             val old = editingOriginalName
                                             val revised = categories.filterNot { it.name == old || it.name == name } + Category(name, keys, categorySymbol, categoryColor)
-                                            updateCategories(revised)
-                                            if (old != null && old != name) updateLinks(links.map { l ->
-                                                l.copy(categories = l.categories.map { if (it == old) name else it }.distinct())
-                                            })
+                                            val revisedLinks=if(old!=null&&old!=name)links.map{l->l.copy(categories=l.categories.map{if(it==old)name else it}.distinct())}else links
+                                            commitManagement(t("编辑分类","Edit category"),revisedLinks,revised)
+                                            if(selectedCategory==old)selectedCategory=name
                                             categoryName = ""; categorySymbol = ""; categoryColor = ""; keywordRows.clear(); keywordRows.add("" to 0); editingOriginalName = null
                                         }
                                     }) { Text(if (editingOriginalName == null) t("添加分类", "Add category") else t("保存修改", "Save changes")) }
@@ -1291,7 +1400,7 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                                     }) { Text(t("取消编辑", "Cancel")) }
                                 }
                                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                                Text(t("已有分类", "Existing categories"), style = MaterialTheme.typography.titleMedium)
+                                Row(verticalAlignment=Alignment.CenterVertically){Text(t("已有分类", "Existing categories"),modifier=Modifier.weight(1f),style=MaterialTheme.typography.titleMedium);TextButton({showCategoryEditor=false;mergeCategoriesOpen=true},enabled=categories.size>1){Text(t("合并分类","Merge"))}}
                                 categories.forEach { c ->
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Column(Modifier.weight(1f)) {
@@ -1306,11 +1415,11 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                                             if (keywordRows.isEmpty()) keywordRows.add("" to 0)
                                         }) { Icon(Icons.Default.Edit, contentDescription = t("编辑", "Edit")) }
                                         IconButton(onClick = {
-                                            updateCategories(categories.filterNot { it.name == c.name })
-                                            updateLinks(links.map { l ->
+                                            val revisedLinks=links.map { l ->
                                                 val remaining = l.categories.filterNot { it == c.name }
                                                 l.copy(categories = remaining.ifEmpty { listOf("未分类") })
-                                            })
+                                            }
+                                            commitManagement(t("删除分类：","Deleted category: ")+c.name,revisedLinks,categories.filterNot{it.name==c.name})
                                             if (selectedCategory == c.name) selectedCategory = "全部"
                                         }) { Icon(Icons.Default.Delete, contentDescription = t("删除", "Delete")) }
                                     }
@@ -1360,8 +1469,9 @@ private fun LinkMindApp(startup: StartupWallpaper?) {
                     "V2.0.4" to t("恢复原生滚动，统一静态材质；支持网址断行、识别空格与缺失协议符号修复。","Native scrolling, unified static materials, and OCR recovery for line wraps, spaces and scheme punctuation."),
                     "V2.0.5" to t("方向性页面转场，标题联动与轻盈按钮回弹；保留原生滚动与固定布局。","Directional page transitions, responsive title and spring button feedback; native scrolling and stable layout retained."),
                     "V2.0.8" to t("恢复旧版原生列表边缘拉伸与回弹，不使用逐卡片缩放或手势拦截。","Restore the original platform list edge stretch and rebound without per-card scaling or gesture interception."),
+                    "V2.0.9" to t("保留系统拉伸回弹，滑动与反向手势优先交给列表，动画只处理剩余位移。","Preserve platform edge stretch; give scroll and reverse gestures priority over the effect."),
                     "V2.1" to t("自动简写网站名，支持备注名称和自定义简介，保留原始网页标题。","Short website names, custom display names and introductions; original titles are preserved."),
-                    "V2.0.9" to t("保留系统拉伸回弹，滑动与反向手势优先交给列表，动画只处理剩余位移。","Preserve platform edge stretch; give scroll and reverse gestures priority over the effect.")
+                    "V2.2" to t("效率升级：批量编辑、分类搜索、排序、撤销历史、稍后阅读、分类合并、网址替换、智能清理、HTML 导出和三种桌面小组件。","Efficiency update: batch edit, scoped search, sorting, undo history, reading list, category merge, URL replacement, inactivity review, HTML export and three widgets.")
                 ).asReversed().forEach { (v, description) ->
                     Text("●  "+v, color = readableAccent, style = MaterialTheme.typography.titleMedium)
                     Row(Modifier.height(IntrinsicSize.Min)) { Box(Modifier.width(2.dp).fillMaxHeight().background(readableAccent)); Text(description,Modifier.padding(start=12.dp),style=MaterialTheme.typography.bodyMedium) }
@@ -1496,6 +1606,7 @@ Group(t("我的方案","My presets")){
                     TextButton(onClick = { menuLink = null; feedback(); updateLinks(links.map { if (it.url == link.url) it.copy(pinned = !it.pinned) else it }) }) {
                         Icon(Icons.Filled.PushPin, null); Spacer(Modifier.width(8.dp)); Text(if (link.pinned) t("取消置顶", "Unpin") else t("置顶网址", "Pin bookmark"))
                     }
+                    TextButton(onClick={menuLink=null;commitManagement(if(link.readLater)t("移除稍后阅读","Removed from reading list")else t("稍后阅读","Read later"),links.map{if(it.url==link.url)it.copy(readLater=!it.readLater)else it})}){Text(if(link.readLater)t("移出稍后阅读","Remove from reading list")else t("加入稍后阅读","Read later"))}
                     TextButton(onClick = { menuLink = null; removeLink(link) }) { Text(t("删除收藏", "Delete bookmark")) }
                 } }, confirmButton = { TextButton(onClick = { menuLink = null }) { Text(t("关闭", "Close")) } })
         }
@@ -1553,6 +1664,8 @@ Group(t("我的方案","My presets")){
 
         if (editingLink != null) {
             val target = editingLink!!
+            var replacement by remember(target){mutableStateOf(target.url)}
+            var replacementError by remember(target){mutableStateOf("")}
             var alias by remember(target) { mutableStateOf(target.alias) }
             var introduction by remember(target) { mutableStateOf(target.introduction) }
             var note by remember(target) { mutableStateOf(target.note) }
@@ -1564,6 +1677,8 @@ Group(t("我的方案","My presets")){
                 text = {
                     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(target.displayName, style = MaterialTheme.typography.titleSmall)
+                        OutlinedTextField(replacement,{replacement=it;replacementError=""},Modifier.fillMaxWidth(),label={Text(t("网址（可替换）","URL (replaceable)"))},singleLine=true,isError=replacementError.isNotEmpty())
+                        if(replacementError.isNotEmpty())Text(replacementError,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
                         WebsiteIdentityFields(en,target.shortName,alias,introduction,{alias=it},{introduction=it})
                         DetailsFields(en,note,tags,{note=it},{tags=it})
                         categories.forEach { c ->
@@ -1579,7 +1694,10 @@ Group(t("我的方案","My presets")){
                 },
                 confirmButton = {
                     TextButton(onClick = {
-                        updateLinks(links.map { if (it.url == target.url) it.copy(alias=alias.trim(),introduction=introduction.trim(),note=note.trim(),labels=tags.toTags(),trained=if(editLinkCategories.toSet()==target.categories.toSet())it.trained else learn && editLinkCategories.isNotEmpty(),categories = editLinkCategories.toList().ifEmpty { listOf("未分类") }) else it })
+                        val newUrl=if(replacement.trim()==target.url)target.url else validBookmarkUrl(replacement)
+                        if(newUrl==null){replacementError=t("请输入有效的 HTTP/HTTPS 网址","Enter a valid HTTP/HTTPS URL");return@TextButton}
+                        if(links.any{it.url!=target.url&&it.url.linkKey()==newUrl.linkKey()}){replacementError=t("该网址已存在","URL already saved");return@TextButton}
+                        commitManagement(t("编辑网址：","Edited: ")+target.displayName,links.map { if (it.url == target.url) it.copy(url=newUrl,alias=alias.trim(),introduction=introduction.trim(),note=note.trim(),labels=tags.toTags(),trained=if(newUrl!=target.url)false else if(editLinkCategories.toSet()==target.categories.toSet())it.trained else learn && editLinkCategories.isNotEmpty(),categories = editLinkCategories.toList().ifEmpty { listOf("未分类") }) else it })
                         editingLink = null
                     }) { Text(t("保存", "Save")) }
                 },
