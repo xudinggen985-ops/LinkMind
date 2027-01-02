@@ -1,6 +1,10 @@
 package com.linkmind.app
 
 import android.graphics.BitmapFactory
+import android.graphics.Bitmap
+import android.content.Context
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.asAndroidBitmap
 import android.os.SystemClock
 import android.util.LruCache
 import androidx.compose.foundation.Image
@@ -71,6 +75,32 @@ fun HsvPicker(hex: String, onChange: (String) -> Unit, en: Boolean) {
 
 // Request only the chosen website's origin; avoid sending bookmark paths to external favicon services.
 private val faviconCache = LruCache<String, ImageBitmap>(64)
+private fun iconOrigin(url:String):String?=runCatching {
+    val u=URL(url); require(u.protocol=="https" && u.host.isNotBlank()); URL("https",u.host,u.port,"/favicon.ico").toString()
+}.getOrNull()
+private fun iconFile(ctx:Context,origin:String):java.io.File {
+    val key=java.security.MessageDigest.getInstance("SHA-256").digest(origin.toByteArray()).joinToString(""){"%02x".format(it.toInt() and 255)}
+    return java.io.File(java.io.File(ctx.cacheDir,"widget-icons"),"$key.png")
+}
+internal fun cachedWidgetFavicon(ctx:Context,url:String):Bitmap?{
+    val origin=iconOrigin(url)?:return null
+    faviconCache.get(origin)?.let{return it.asAndroidBitmap()}
+    val f=iconFile(ctx,origin)
+    if(!f.isFile)return null
+    val bitmap=runCatching{BitmapFactory.decodeFile(f.path)}.getOrNull()?:return null
+    faviconCache.put(origin,bitmap.asImageBitmap())
+    return bitmap
+}
+private fun persistWidgetIcon(ctx:Context,origin:String,bitmap:ImageBitmap){
+    runCatching{
+        val file=iconFile(ctx,origin);val dir=file.parentFile?:return
+        dir.mkdirs()
+        val temp=java.io.File(dir,file.name+".tmp")
+        temp.outputStream().use{bitmap.asAndroidBitmap().compress(Bitmap.CompressFormat.PNG,100,it)}
+        if(!temp.renameTo(file))temp.delete()
+        dir.listFiles()?.filter{it.extension=="png"}?.sortedByDescending{it.lastModified()}?.drop(64)?.forEach{it.delete()}
+    }
+}
 private val iconRetryAfter = LruCache<String, Long>(128)
 private const val ICON_RETRY_MS = 5 * 60_000L
 // The same origin always uses the same lock. At most four fetches can run at once.
@@ -110,13 +140,8 @@ private fun fetchWebsiteIcon(origin: String): ImageBitmap? {
 
 @Composable
 fun WebsiteIcon(url: String) {
-    val origin = remember(url) {
-        runCatching {
-            val u = URL(url)
-            require(u.protocol == "https" && u.host.isNotBlank())
-            URL("https", u.host, u.port, "/favicon.ico").toString()
-        }.getOrNull()
-    }
+    val context=LocalContext.current.applicationContext
+    val origin = remember(url) {iconOrigin(url)}
     val scroll = LocalWallpaperList.current
     var icon by remember(origin) { mutableStateOf(origin?.let { faviconCache.get(it) }) }
     LaunchedEffect(origin, scroll) {
@@ -130,7 +155,9 @@ fun WebsiteIcon(url: String) {
                 snapshotFlow { scroll.isScrollInProgress }.first { scrolling -> !scrolling }
             }
             val fetched = withContext(Dispatchers.IO) {
-                val bitmap = try { fetchWebsiteIcon(key) } catch (_: Exception) { null }
+                val cached=cachedWidgetFavicon(context,url)?.asImageBitmap()
+                val bitmap = cached ?: try { fetchWebsiteIcon(key) } catch (_: Exception) { null }
+                if(bitmap!=null&&cached==null){persistWidgetIcon(context,key,bitmap);WidgetRefresh.request(context)}
                 if (bitmap == null) iconRetryAfter.put(key, SystemClock.elapsedRealtime() + ICON_RETRY_MS)
                 else faviconCache.put(key, bitmap)
                 bitmap

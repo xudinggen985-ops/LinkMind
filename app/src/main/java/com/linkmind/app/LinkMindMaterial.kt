@@ -2,6 +2,13 @@ package com.linkmind.app
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -67,14 +74,30 @@ internal fun homePanelFill(scheme: ColorScheme, wallpaper: Boolean, opacity: Flo
     return scheme.surface.copy(alpha = (1f - alpha) * boost).compositeOver(base)
 }
 
-/** Fast, static background. No layout-coordinate sampling, clip layer or per-panel theme. */
+internal val LocalPanelMaterial = staticCompositionLocalOf { "matte" }
+
+/** Cached optical surface: gradient fill and narrow edge, without framebuffer or live blur. */
+private fun Modifier.lightGlass(tint:Color, dark:Boolean):Modifier=drawWithCache {
+    val radius=16.dp.toPx().coerceAtMost(size.minDimension/2)
+    val top=lerp(tint,Color.White.copy(alpha=tint.alpha),if(dark).07f else .19f)
+    val bottom=lerp(tint,Color(if(dark)0xff080f1d else 0xff839ab8).copy(alpha=tint.alpha),if(dark).17f else .12f)
+    val fill=Brush.verticalGradient(listOf(top,tint,bottom))
+    val rim=Brush.linearGradient(listOf(Color.White.copy(alpha=if(dark).25f else .65f),Color.White.copy(alpha=.08f),Color(if(dark)0xff85a5cb else 0xff667b97).copy(alpha=if(dark).22f else .34f)),start=Offset.Zero,end=Offset(size.width,size.height))
+    val line=.8.dp.toPx()
+    onDrawBehind {
+        drawRoundRect(fill,cornerRadius=CornerRadius(radius))
+        if(size.width>line&&size.height>line)drawRoundRect(rim,topLeft=Offset(line/2,line/2),size=Size(size.width-line,size.height-line),cornerRadius=CornerRadius((radius-line/2).coerceAtLeast(0f)),style=Stroke(line))
+    }
+}
+/** Fast, static background. No layout-coordinate sampling or live blur. */
 @Composable
 internal fun MattePanel(
     modifier: Modifier = Modifier,
     tint: Color = MaterialTheme.colorScheme.surfaceContainer,
     content: @Composable BoxScope.() -> Unit
 ) {
-    Box(modifier.background(tint, LinkMindPanelShape), content = content)
+    val surface=if(LocalPanelMaterial.current=="glass") modifier.lightGlass(tint,MaterialTheme.colorScheme.surface.luminance()<.35f) else modifier.background(tint,LinkMindPanelShape)
+    Box(surface,content=content)
 }
 
 /**

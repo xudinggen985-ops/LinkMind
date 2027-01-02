@@ -507,6 +507,7 @@ private fun LinkMindApp(startup: StartupWallpaper?, widgetRoute:String, routeCon
     var appearance by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var instructions by remember { mutableStateOf(false) }
+    var material by remember { mutableStateOf(prefs.getString("material","matte")?.takeIf{it in listOf("matte","glass")} ?: "matte") }
     var autoContrast by remember { mutableStateOf(prefs.getBoolean("autoContrast", true)) }
     var scrim by remember { mutableFloatStateOf(prefs.getFloat("scrim", 0.15f)) }
     var dialogOpacity by remember { mutableFloatStateOf(prefs.getFloat("dialogOpacity", 0.96f)) }
@@ -568,7 +569,7 @@ private fun LinkMindApp(startup: StartupWallpaper?, widgetRoute:String, routeCon
     var sampledWallpaper by remember {
         mutableStateOf(startup?.bitmap to startup?.samples)
     }
-    fun appearanceJson(): JSONObject = JSONObject().put("mode", mode).put("imageMode", imageMode).put("hex", hex)
+    fun appearanceJson(): JSONObject = JSONObject().put("mode", mode).put("material",material).put("imageMode", imageMode).put("hex", hex)
         .put("opacity", opacity).put("blur", blur).put("scrim", scrim).put("autoContrast", autoContrast)
         .put("textMode", textMode).put("layout", layout).put("density", density).put("haptics", haptics)
         .put("favicons", favicons).put("presets", presets).put("language", language).put("dialogOpacity", dialogOpacity).put("protection", protection).put("outlineStrength", outlineStrength).put("localShade", localShade).put("cropZoom", cropSpec.zoom).put("cropX", cropSpec.centerX).put("cropY", cropSpec.centerY).put("cropRotation", cropSpec.rotation)
@@ -696,7 +697,7 @@ private fun LinkMindApp(startup: StartupWallpaper?, widgetRoute:String, routeCon
                 }
                 flow.edit().putInt("high",high).apply()
                 data.optJSONObject("appearance")?.let { a ->
-                    mode = a.optString("mode", mode); imageMode = a.optString("imageMode", imageMode)
+                    material=a.optString("material",material).takeIf{it in listOf("matte","glass")}?: "matte"; mode = a.optString("mode", mode); imageMode = a.optString("imageMode", imageMode)
                     hex = a.optString("hex", hex); opacity = a.optDouble("opacity", opacity.toDouble()).toFloat().coerceIn(0f, 1f)
                     blur = a.optDouble("blur", blur.toDouble()).toFloat().coerceIn(0f, 30f)
                     scrim = a.optDouble("scrim", scrim.toDouble()).toFloat().coerceIn(0f, .85f)
@@ -732,12 +733,12 @@ private fun LinkMindApp(startup: StartupWallpaper?, widgetRoute:String, routeCon
             } catch (_: Exception) { status = t("图片读取失败", "Image could not be loaded") }
         }
     }
-    LaunchedEffect(mode, imageMode, hex, opacity, blur, autoContrast, scrim, textMode, layout, density, haptics, favicons, presets, dialogOpacity, protection, outlineStrength, localShade, cropSpec) {
-        prefs.edit().putString("mode", mode).putString("imageMode", imageMode).putString("hex", hex)
+    LaunchedEffect(material, mode, imageMode, hex, opacity, blur, autoContrast, scrim, textMode, layout, density, haptics, favicons, presets, dialogOpacity, protection, outlineStrength, localShade, cropSpec) {
+        prefs.edit().putString("material",material).putString("mode", mode).putString("imageMode", imageMode).putString("hex", hex)
             .putFloat("opacity", opacity).putFloat("blur", blur).putFloat("scrim", scrim).putBoolean("autoContrast", autoContrast).putString("textMode", textMode).putString("layout", layout).putString("density", density).putBoolean("haptics", haptics).putBoolean("favicons", favicons).putString("presets", presets).putFloat("dialogOpacity",dialogOpacity).putString("protection",protection).putFloat("outlineStrength",outlineStrength).putFloat("localShade",localShade).putFloat("cropZoom",cropSpec.zoom).putFloat("cropX",cropSpec.centerX).putFloat("cropY",cropSpec.centerY).putInt("cropRotation",cropSpec.rotation).apply()
     }
     val systemDark = isSystemInDarkTheme()
-    LaunchedEffect(mode,systemDark,language){WidgetRefresh.request(context)}
+    LaunchedEffect(mode,systemDark,language,material,hex){WidgetRefresh.request(context)}
     val fullImage = imageMode == "full" && bitmap != null
     val source = if (fullImage) bitmap else null
     LaunchedEffect(source) {
@@ -808,7 +809,7 @@ private fun LinkMindApp(startup: StartupWallpaper?, widgetRoute:String, routeCon
         value=withContext(Dispatchers.Default){sortBookmarks(searchLinks(if(laterOnly)data.filter{it.readLater}else data,query,filter),sortMode)}
     }
     MaterialTheme(colorScheme = scheme, shapes = LinkMindShapes) {
-        CompositionLocalProvider(LocalContentColor provides scheme.onBackground, LocalImmersion provides immersion) {
+        CompositionLocalProvider(LocalContentColor provides scheme.onBackground, LocalImmersion provides immersion, LocalPanelMaterial provides material) {
         Box(Modifier.fillMaxSize().onSizeChanged { rootSize = it }.background(MaterialTheme.colorScheme.background)) {
         AnimatedContent(targetState = showSettings, label = "navigation", transitionSpec = {
              linkMindPageMotion(forward = targetState)
@@ -850,6 +851,30 @@ private fun LinkMindApp(startup: StartupWallpaper?, widgetRoute:String, routeCon
                 verticalArrangement = Arrangement.spacedBy(if (density == "compact") 7.dp else 10.dp),
                 contentPadding = PaddingValues(top = 8.dp, bottom = 100.dp)
             ) {
+                item {
+                    MattePanel(Modifier.fillMaxWidth(), tint = homeCard) {
+                        TextField(searchText, { searchText = it }, modifier = Modifier.fillMaxWidth().onFocusChanged { searchActive=it.isFocused },
+                            placeholder = { ImmersiveText(if(laterOnly)t("搜索稍后阅读","Search reading list") else if(selectedCategory!="全部"&&!searchAll)t("搜索 · ","Search · ")+localized(selectedCategory,en) else t("搜索收藏", "Search bookmarks")) }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true,
+                            trailingIcon = { if (searchText.isNotEmpty()) IconButton({ searchText = "" }) { Icon(androidx.compose.material.icons.Icons.Default.Close, t("清空搜索","Clear search")) } },
+                            shape = RoundedCornerShape(16.dp), colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
+                                focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
+                    }
+                }
+                if(searchText.isNotBlank() && selectedCategory!="全部" && !laterOnly) item {
+                    Row(verticalAlignment=Alignment.CenterVertically){
+                        Checkbox(searchAll,{searchAll=it});ImmersiveText(t("搜索全部分类","Search all categories"))
+                    }
+                }
+                if(searchActive && searchText.isBlank() && (recentTerms.isNotEmpty() || recentVisits.isNotEmpty())) item {
+                    MattePanel(Modifier.fillMaxWidth(), tint = homeCard) {
+                        Column(Modifier.padding(10.dp)) {
+                            Text(t("本次搜索与访问","Searches and visits this session"),style=MaterialTheme.typography.labelMedium)
+                            FlowRow { recentTerms.forEach { term->TextButton({searchText=term}){Text(term,maxLines=1)} } }
+                            recentVisits.mapNotNull { url->links.find { it.url==url } }.take(3).forEach { l->TextButton({visit(l)}){Text(l.displayName,maxLines=1)} }
+                            TextButton({recentTerms=emptyList();recentVisits=emptyList()}){ Text(t("清空记录","Clear history")) }
+                        }
+                    }
+                }
                 if (imageMode == "cover" && displayWallpaper != null) item(key = "cover") {
                     Image(displayWallpaper!!, null, Modifier.fillMaxWidth().height(180.dp).clip(LinkMindPanelShape), contentScale = ContentScale.Crop)
                 }
@@ -904,30 +929,6 @@ private fun LinkMindApp(startup: StartupWallpaper?, widgetRoute:String, routeCon
                                     DropdownMenuItem(text={Text(t("撤销历史","Undo history"))},onClick={manageMenu=false;undoOpen=true})
                                 }
                             }
-                        }
-                    }
-                }
-                item {
-                    MattePanel(Modifier.fillMaxWidth(), tint = homeCard) {
-                        TextField(searchText, { searchText = it }, modifier = Modifier.fillMaxWidth().onFocusChanged { searchActive=it.isFocused },
-                            placeholder = { ImmersiveText(if(laterOnly)t("搜索稍后阅读","Search reading list") else if(selectedCategory!="全部"&&!searchAll)t("搜索 · ","Search · ")+localized(selectedCategory,en) else t("搜索收藏", "Search bookmarks")) }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true,
-                            trailingIcon = { if (searchText.isNotEmpty()) IconButton({ searchText = "" }) { Icon(androidx.compose.material.icons.Icons.Default.Close, t("清空搜索","Clear search")) } },
-                            shape = RoundedCornerShape(16.dp), colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
-                                focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
-                    }
-                }
-                if(searchText.isNotBlank() && selectedCategory!="全部" && !laterOnly) item {
-                    Row(verticalAlignment=Alignment.CenterVertically){
-                        Checkbox(searchAll,{searchAll=it});ImmersiveText(t("搜索全部分类","Search all categories"))
-                    }
-                }
-                if(searchActive && searchText.isBlank() && (recentTerms.isNotEmpty() || recentVisits.isNotEmpty())) item {
-                    MattePanel(Modifier.fillMaxWidth(), tint = homeCard) {
-                        Column(Modifier.padding(10.dp)) {
-                            Text(t("本次搜索与访问","Searches and visits this session"),style=MaterialTheme.typography.labelMedium)
-                            FlowRow { recentTerms.forEach { term->TextButton({searchText=term}){Text(term,maxLines=1)} } }
-                            recentVisits.mapNotNull { url->links.find { it.url==url } }.take(3).forEach { l->TextButton({visit(l)}){Text(l.displayName,maxLines=1)} }
-                            TextButton({recentTerms=emptyList();recentVisits=emptyList()}){ Text(t("清空记录","Clear history")) }
                         }
                     }
                 }
@@ -1054,13 +1055,7 @@ private fun LinkMindApp(startup: StartupWallpaper?, widgetRoute:String, routeCon
                 if(wordsVisible)key(backupStatus){WordMoments(en)}
                 SettingsIndex(en){page=it}
                 }
-                1->{
-                    Group(t("如何添加桌面小组件","Add home-screen widgets"),true){
-                        Text(t("1. 返回手机桌面，长按空白处（或双指捏合）。\n2. 选择「小组件」或「窗口小工具」，搜索 LinkMind。\n3. 选择常用网址 2×2、分类收藏 4×2 或快捷操作 4×1，拖到桌面。\n4. 在配置页面选择网址或分类、主题和透明度，再点保存。小组件右上角设置可重新选择；快捷操作组件可长按并使用桌面重配置（支持时）。\n不同手机桌面的名称和尺寸略有差异。","1. On your home screen, long-press an empty area.\n2. Choose Widgets and find LinkMind.\n3. Select Favorites (2×2), Category (4×2), or Actions (4×1), then place it.\n4. Choose bookmarks or category, theme and opacity, then Save. Use the gear or the launcher's reconfigure option when supported. Launcher names and sizes vary."))
-                    }
-                    Group(t("高效收藏","Bookmark tools"),true){Text(t("长按网址可加入稍后阅读、编辑或替换链接。分类栏旁的更多菜单可批量编辑、智能清理或撤销；在分类管理中合并分类。排序支持访问频率和最近访问。设置→数据与备份可导出 HTML 书签。","Long-press a bookmark to read later, edit or replace its URL. The collection menu contains batch edit, inactivity review and undo. Manage categories to merge. Sort by frequency or recency. Settings → Backups exports HTML."))}
-                    HelpPage(en)
-                }
+                1->HelpPage(en)
                 2->{
                 Group(t("首页与卡片","Home and cards"),true){
                 Text(t("界面布局", "Home layout"), style = MaterialTheme.typography.titleMedium)
@@ -1170,7 +1165,7 @@ private fun LinkMindApp(startup: StartupWallpaper?, widgetRoute:String, routeCon
                         easterPrefs.edit().putInt("version_taps", 0).apply()
                         showAnniversary = true
                     }
-                }) { Text("V2.2") }
+                }) { Text("V2.3") }
                 AnimatedVisibility(versionMessage) {
                     Text(t("这里什么都没有", "There is nothing here."), style = MaterialTheme.typography.bodySmall)
                 }
@@ -1471,7 +1466,8 @@ private fun LinkMindApp(startup: StartupWallpaper?, widgetRoute:String, routeCon
                     "V2.0.8" to t("恢复旧版原生列表边缘拉伸与回弹，不使用逐卡片缩放或手势拦截。","Restore the original platform list edge stretch and rebound without per-card scaling or gesture interception."),
                     "V2.0.9" to t("保留系统拉伸回弹，滑动与反向手势优先交给列表，动画只处理剩余位移。","Preserve platform edge stretch; give scroll and reverse gestures priority over the effect."),
                     "V2.1" to t("自动简写网站名，支持备注名称和自定义简介，保留原始网页标题。","Short website names, custom display names and introductions; original titles are preserved."),
-                    "V2.2" to t("效率升级：批量编辑、分类搜索、排序、撤销历史、稍后阅读、分类合并、网址替换、智能清理、HTML 导出和三种桌面小组件。","Efficiency update: batch edit, scoped search, sorting, undo history, reading list, category merge, URL replacement, inactivity review, HTML export and three widgets.")
+                    "V2.2" to t("效率升级：批量编辑、分类搜索、排序、撤销历史、稍后阅读、分类合并、网址替换、智能清理、HTML 导出和三种桌面小组件。","Efficiency update: batch edit, scoped search, sorting, undo history, reading list, category merge, URL replacement, inactivity review, HTML export and three widgets."),
+                    "V2.3" to t("材质与桌面体验：可选轻透玻璃、组件重设计与颜色实时预览、搜索与教程统一。","Material and widget refinement: optional light glass, redesigned widgets and live color previews, unified search and help.")
                 ).asReversed().forEach { (v, description) ->
                     Text("●  "+v, color = readableAccent, style = MaterialTheme.typography.titleMedium)
                     Row(Modifier.height(IntrinsicSize.Min)) { Box(Modifier.width(2.dp).fillMaxHeight().background(readableAccent)); Text(description,Modifier.padding(start=12.dp),style=MaterialTheme.typography.bodyMedium) }
@@ -1483,13 +1479,19 @@ private fun LinkMindApp(startup: StartupWallpaper?, widgetRoute:String, routeCon
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.fillMaxWidth().height(92.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.background)) {
                     displayWallpaper?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-                    Surface(Modifier.padding(8.dp).fillMaxSize(), shape = LinkMindPanelShape,
-                        color = homePanelFill(scheme, displayWallpaper != null, opacity, protection, outlineStrength, localShade), contentColor = scheme.onSurface) {
+                    MattePanel(Modifier.padding(8.dp).fillMaxSize(), tint = homePanelFill(scheme, displayWallpaper != null, opacity, protection, outlineStrength, localShade)) {
                         Column(Modifier.padding(12.dp)) {
                             Text(t("实时卡片预览", "Live card preview"), style = MaterialTheme.typography.titleSmall)
                             Text(t("透明度 ${(opacity * 100).toInt()}%", "Opacity ${(opacity * 100).toInt()}%"))
                         }
                     }
+                }
+Group(t("卡片材质","Card material"),true){
+                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                    FilterChip(material=="matte",{material="matte"},{Text(t("经典哑光","Matte"))})
+                    FilterChip(material=="glass",{material="glass"},{Text(t("轻透玻璃","Light glass"))})
+                }
+                Text(t("静态光泽与柔和边缘，不使用实时模糊；保留原生滑动性能。","Static sheen and soft edges, without live blur."),style=MaterialTheme.typography.bodySmall)
                 }
 Group(t("颜色与模式","Colors and mode")){
                 Text(t("主题模式", "Theme mode"))
@@ -1567,7 +1569,7 @@ Group(t("我的方案","My presets")){
                 OutlinedTextField(presetName, { presetName = it }, label = { Text(t("方案名称", "Preset name")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Button(onClick = {
                     val obj = runCatching { JSONObject(presets) }.getOrDefault(JSONObject())
-                    obj.put(presetName.trim(), JSONObject().put("mode", mode).put("hex", hex).put("opacity", opacity)
+                    obj.put(presetName.trim(), JSONObject().put("mode", mode).put("material",material).put("hex", hex).put("opacity", opacity)
                         .put("blur", blur).put("scrim", scrim).put("textMode", textMode).put("autoContrast", autoContrast)
                         .put("imageMode", imageMode).put("layout", layout).put("density", density).put("dialogOpacity", dialogOpacity).put("protection", protection).put("outlineStrength", outlineStrength).put("localShade", localShade))
                     presets = obj.toString(); presetName = ""
@@ -1577,7 +1579,7 @@ Group(t("我的方案","My presets")){
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         TextButton(onClick = {
                             val profile = presetObject.optJSONObject(name) ?: return@TextButton
-                            mode = profile.optString("mode", mode); hex = profile.optString("hex", hex)
+                            material=profile.optString("material",material).takeIf{it in listOf("matte","glass")}?: "matte"; mode = profile.optString("mode", mode); hex = profile.optString("hex", hex)
                             opacity = profile.optDouble("opacity", opacity.toDouble()).toFloat().coerceIn(0f, 1f)
                             blur = profile.optDouble("blur", blur.toDouble()).toFloat().coerceIn(0f, 30f)
                             scrim = profile.optDouble("scrim", scrim.toDouble()).toFloat().coerceIn(0f, .85f)
@@ -1592,7 +1594,7 @@ Group(t("我的方案","My presets")){
                 }
                 Text(t("方案保存配色和布局，背景图片独立管理。", "Presets save colors and layout; background image is managed separately."), style = MaterialTheme.typography.bodySmall)
 }
-                OutlinedButton(onClick = { mode = "system"; imageMode = "full"; hex = "#4263EB"; opacity = 0.95f; blur = 0f; scrim = 0.15f; textMode = "auto"; autoContrast = true; dialogOpacity = .96f; protection = "both"; outlineStrength = .75f; localShade = .28f; imageFile.delete(); originalFile.delete(); WallpaperMemory.clear(); cropSpec = CropSpec(); bitmap = null }) { Text(t("恢复默认外观", "Reset appearance")) }
+                OutlinedButton(onClick = { material="matte"; mode = "system"; imageMode = "full"; hex = "#4263EB"; opacity = 0.95f; blur = 0f; scrim = 0.15f; textMode = "auto"; autoContrast = true; dialogOpacity = .96f; protection = "both"; outlineStrength = .75f; localShade = .28f; imageFile.delete(); originalFile.delete(); WallpaperMemory.clear(); cropSpec = CropSpec(); bitmap = null }) { Text(t("恢复默认外观", "Reset appearance")) }
             }
         }, confirmButton = { TextButton(onClick = { appearance = false }) { Text(t("完成", "Done")) } })
         menuLink?.let { link ->
