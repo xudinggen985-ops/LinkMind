@@ -5,7 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URI
 
-internal const val DAY_MS = 86400000L
+internal const val BOOKMARK_DAY_MS = 86400000L
 internal fun validBookmarkUrl(raw: String): String? {
     val input = raw.trim()
     if (input.isEmpty() || input.any { it.isWhitespace() }) return null
@@ -22,7 +22,7 @@ internal fun sortBookmarks(links:List<SavedLink>, sort:String):List<SavedLink> =
     else -> links
 }
 internal fun inactiveBookmarks(links:List<SavedLink>,days:Int,now:Long=System.currentTimeMillis()) =
-    links.filter { !it.pinned && !it.readLater && maxOf(it.addedAt,it.lastVisit) <= now-days*DAY_MS }
+    links.filter { !it.pinned && !it.readLater && maxOf(it.addedAt,it.lastVisit) <= now-days*BOOKMARK_DAY_MS }
 internal fun changedCategories(link:SavedLink, selected:List<String>, append:Boolean):SavedLink {
     val next=(if(append) link.categories+selected else selected).distinct().filterNot { it=="未分类" }.ifEmpty {listOf("未分类")}
     return link.copy(categories=next,trained=if(next.toSet()==link.categories.toSet())link.trained else false)

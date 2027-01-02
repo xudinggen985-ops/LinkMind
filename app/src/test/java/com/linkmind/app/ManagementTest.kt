@@ -10,7 +10,7 @@ class ManagementTest {
     @Test fun sortingAndInactivity(){
         assertEquals(first,sortBookmarks(listOf(second,first),"frequent").first())
         assertEquals(second,sortBookmarks(listOf(first,second),"newest").first())
-        assertEquals(listOf(first),inactiveBookmarks(listOf(first,second),30,100*DAY_MS))
+        assertEquals(listOf(first),inactiveBookmarks(listOf(first,second),30,100*BOOKMARK_DAY_MS))
     }
     @Test fun mergeAndUndo(){
         val merged=mergeCategories(listOf(first,second),cats,"A","B")
